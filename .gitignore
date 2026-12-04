@@ -2,6 +2,15 @@
 __pycache__/
 *.pyc
 .env
-data/
-*.duckdb
 .ipynb_checkpoints/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+
+# Data and models live outside the repository (rebuilt with the wattcast CLI)
+data/
+models/
+*.duckdb
+*.joblib
