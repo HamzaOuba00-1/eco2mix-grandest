@@ -35,10 +35,24 @@ def production_guardrails(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_versions_are_immutable(store: LocalStore) -> None:
     version = registry.register(store, bundle("2026-12-04T10:00:00+00:00", 150))
     assert version == "20261204T100000Z"
-    with pytest.raises(registry.RegistryError, match="already exists"):
-        registry.register(store, bundle("2026-12-04T10:00:00+00:00", 999))
     assert registry.load(store, version)["model"] == "a fitted model"
     assert registry.metadata(store, version)["holdout"]["overall"]["model"]["mae_mw"] == 150
+
+
+def test_trainings_in_the_same_second_get_distinct_versions(
+    store: LocalStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: on a fast CI runner, two `wattcast train` in a row collided."""
+    first = registry.register(store, bundle("2026-12-04T10:00:00+00:00", 150))
+    second = registry.register(store, bundle("2026-12-04T10:00:00.700+00:00", 999))
+    assert (first, second) == ("20261204T100000Z", "20261204T100000Z-2")
+    assert registry.versions(store) == [first, second]
+    assert registry.metadata(store, first)["holdout"]["overall"]["model"]["mae_mw"] == 150
+    assert registry.metadata(store, second)["version"] == second
+
+    monkeypatch.setattr(registry, "MAX_SAME_SECOND", 2)
+    with pytest.raises(registry.RegistryError, match="already exist"):
+        registry.register(store, bundle("2026-12-04T10:00:00+00:00", 1))
 
 
 def test_first_model_is_promoted_if_it_beats_the_baselines(store: LocalStore) -> None:

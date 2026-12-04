@@ -24,6 +24,7 @@ from wattcast.artifacts import ArtifactStore, read_json, write_json
 log = logging.getLogger(__name__)
 
 CHAMPION = "champion.json"
+MAX_SAME_SECOND = 100  # versions registered within one second of each other
 # Guardrails (see check_challenger)
 MIN_SKILL_VS_BASELINE = 0.20  # holdout MAE at least 20 % below the best baseline
 MAX_DEGRADATION = 0.10  # holdout MAE at most 10 % above the champion's
@@ -47,11 +48,18 @@ def new_version(trained_at: str) -> str:
 
 
 def register(store: ArtifactStore, bundle: dict[str, Any]) -> str:
-    version = new_version(bundle["metadata"]["trained_at"])
+    """Store a new immutable version. Two trainings finished in the same second get distinct
+    versions (20261204T100000Z, then 20261204T100000Z-2), which still sort in time order."""
+    base = new_version(bundle["metadata"]["trained_at"])
     buffer = io.BytesIO()
     joblib.dump(bundle, buffer)
-    if not store.write_bytes(model_key(version), buffer.getvalue(), if_absent=True):
-        raise RegistryError(f"Version {version} already exists")
+    data = buffer.getvalue()
+    for attempt in range(1, MAX_SAME_SECOND + 1):
+        version = base if attempt == 1 else f"{base}-{attempt}"
+        if store.write_bytes(model_key(version), data, if_absent=True):
+            break
+    else:
+        raise RegistryError(f"{MAX_SAME_SECOND} versions already exist for {base}")
     metadata = {"version": version, **bundle["metadata"], "features": bundle["features"]}
     write_json(store, metadata_key(version), metadata, if_absent=True)
     log.info("Registered model version %s", version)
