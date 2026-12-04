@@ -80,27 +80,30 @@ function Write-Utf8 {
 }
 
 $Common = @("--project=$Project")
+# gcloud.cmd, not the gcloud.ps1 wrapper: the wrapper's own commands would obey -WhatIf too,
+# and the read-only checks would then not run properly.
+$Gcloud = "gcloud.cmd"
 Write-Host "Project $Project, region $Region, image $Image"
 
 if ($Step -contains "Bucket") {
-    if (Test-Native gcloud (@("storage", "buckets", "describe", "gs://$Bucket") + $Common)) {
+    if (Test-Native $Gcloud (@("storage", "buckets", "describe", "gs://$Bucket") + $Common)) {
         Write-Host "Bucket gs://$Bucket already exists"
     } else {
-        Invoke-Native gcloud (@("storage", "buckets", "create", "gs://$Bucket",
+        Invoke-Native $Gcloud (@("storage", "buckets", "create", "gs://$Bucket",
             "--location=$Region", "--default-storage-class=STANDARD",
             "--uniform-bucket-level-access", "--public-access-prevention") + $Common)
     }
 }
 
 if ($Step -contains "Account") {
-    if (Test-Native gcloud (@("iam", "service-accounts", "describe", $Account) + $Common)) {
+    if (Test-Native $Gcloud (@("iam", "service-accounts", "describe", $Account) + $Common)) {
         Write-Host "Service account $Account already exists"
     } else {
-        Invoke-Native gcloud (@("iam", "service-accounts", "create", "wattcast-runner",
+        Invoke-Native $Gcloud (@("iam", "service-accounts", "create", "wattcast-runner",
             "--display-name=WattCast service and scheduled job") + $Common)
     }
     # Read and write objects in the WattCast bucket only: no project-wide role.
-    Invoke-Native gcloud (@("storage", "buckets", "add-iam-policy-binding", "gs://$Bucket",
+    Invoke-Native $Gcloud (@("storage", "buckets", "add-iam-policy-binding", "gs://$Bucket",
         "--member=serviceAccount:$Account", "--role=roles/storage.objectAdmin") + $Common)
 }
 
@@ -108,17 +111,18 @@ if ($Step -contains "Image") {
     $dirty = (& git -C $Root status --porcelain --untracked-files=no)
     if ($dirty) { throw "Uncommitted changes: commit first, so that the tag $Tag matches the code" }
     # Needs `docker login ghcr.io` once, with a GitHub token that has the write:packages scope.
-    Invoke-Native docker @("build", "--build-arg", "EXTRAS=--extra gcp", "-t", $Image, $Root)
+    Invoke-Native docker @("build", "--platform=linux/amd64", "--provenance=false",
+        "--build-arg", "EXTRAS=--extra gcp", "-t", $Image, $Root)
     Invoke-Native docker @("push", $Image)
 }
 
 if ($Step -contains "Seed") {
     # One time, before the first deployment: the service needs a champion model and data.
-    if (Test-Native gcloud (@("storage", "objects", "describe",
+    if (Test-Native $Gcloud (@("storage", "objects", "describe",
             "gs://$Bucket/champion.json") + $Common)) {
         throw "gs://$Bucket already has a champion: refusing to overwrite production artifacts"
     }
-    Invoke-Native gcloud (@("storage", "rsync", (Join-Path $Root "artifacts"), "gs://$Bucket",
+    Invoke-Native $Gcloud (@("storage", "rsync", (Join-Path $Root "artifacts"), "gs://$Bucket",
         "--recursive", "--exclude=^locks/") + $Common)
     $files = @{
         "data/wattcast.duckdb"           = "data\wattcast.duckdb"
@@ -126,19 +130,19 @@ if ($Step -contains "Seed") {
         "data/weather/forecasts.parquet" = "data\weather\forecasts.parquet"
     }
     foreach ($key in $files.Keys) {
-        Invoke-Native gcloud (@("storage", "cp", (Join-Path $Root $files[$key]),
+        Invoke-Native $Gcloud (@("storage", "cp", (Join-Path $Root $files[$key]),
             "gs://$Bucket/$key") + $Common)
     }
     # The manifest goes last: the service downloads the data once it sees it.
     $manifest = Join-Path $env:TEMP "wattcast-manifest.json"
     $now = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss+00:00")
     Write-Utf8 $manifest "{`"updated_at`": `"$now`"}"
-    Invoke-Native gcloud (@("storage", "cp", $manifest, "gs://$Bucket/data/manifest.json") + $Common)
+    Invoke-Native $Gcloud (@("storage", "cp", $manifest, "gs://$Bucket/data/manifest.json") + $Common)
 }
 
 if ($Step -contains "Service") {
     # Request-based billing, scales to zero; measured memory use about 150 MiB.
-    Invoke-Native gcloud (@("run", "deploy", $Service, "--image=$Image", "--region=$Region",
+    Invoke-Native $Gcloud (@("run", "deploy", $Service, "--image=$Image", "--region=$Region",
         "--service-account=$Account", "--allow-unauthenticated",
         "--cpu=1", "--memory=512Mi", "--concurrency=40",
         "--min-instances=0", "--max-instances=2",
@@ -147,21 +151,21 @@ if ($Step -contains "Service") {
 
 if ($Step -contains "Job") {
     # A training run measured 442 MB and 29 s on one CPU; one try, no overlap (locked anyway).
-    Invoke-Native gcloud (@("run", "jobs", "deploy", $Job, "--image=$Image", "--region=$Region",
+    Invoke-Native $Gcloud (@("run", "jobs", "deploy", $Job, "--image=$Image", "--region=$Region",
         "--service-account=$Account", "--command=wattcast", "--args=cycle",
         "--cpu=1", "--memory=1Gi", "--task-timeout=15m", "--max-retries=0",
         "--set-env-vars=$EnvVars") + $Common)
 }
 
 if ($Step -contains "Scheduler") {
-    Invoke-Native gcloud (@("run", "jobs", "add-iam-policy-binding", $Job, "--region=$Region",
+    Invoke-Native $Gcloud (@("run", "jobs", "add-iam-policy-binding", $Job, "--region=$Region",
         "--member=serviceAccount:$Account", "--role=roles/run.invoker") + $Common)
-    if (Test-Native gcloud (@("scheduler", "jobs", "describe", $Schedule,
+    if (Test-Native $Gcloud (@("scheduler", "jobs", "describe", $Schedule,
             "--location=$Region") + $Common)) {
         Write-Host "Scheduler job $Schedule already exists"
     } else {
         # Minute 20 of every hour (UTC); the forecast is issued by the 12:20 Paris run.
-        Invoke-Native gcloud (@("scheduler", "jobs", "create", "http", $Schedule,
+        Invoke-Native $Gcloud (@("scheduler", "jobs", "create", "http", $Schedule,
             "--location=$Region", "--schedule=20 * * * *", "--time-zone=Etc/UTC",
             "--uri=https://run.googleapis.com/v2/projects/$Project/locations/$Region/jobs/${Job}:run",
             "--http-method=POST", "--oauth-service-account-email=$Account") + $Common)
@@ -170,7 +174,7 @@ if ($Step -contains "Scheduler") {
 
 if ($Step -contains "Domain") {
     # Same mechanism as veloflow.spaceh.online (Cloud Run domain mapping, in Preview).
-    Invoke-Native gcloud (@("beta", "run", "domain-mappings", "create", "--service=$Service",
+    Invoke-Native $Gcloud (@("beta", "run", "domain-mappings", "create", "--service=$Service",
         "--domain=$Domain", "--region=$Region") + $Common)
     Write-Host "Then add at the registrar: CNAME  wattcast  ghs.googlehosted.com."
 }
