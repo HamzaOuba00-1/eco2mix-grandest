@@ -1,0 +1,129 @@
+{
+  "conditions": {
+    "run_at_utc": "2026-12-04T09:42:48+00:00",
+    "command": "wattcast evaluate --start 2024-12-01 --every 7",
+    "git_revision": "b5df25a-dirty",
+    "wattcast_version": "0.1.0",
+    "test_first_hour_utc": "2024-11-30T23:00:00+00:00",
+    "test_last_hour_utc": "2026-12-04T07:00:00+00:00",
+    "test_hours": 17599,
+    "retrain_every_days": 7,
+    "origins": 105,
+    "issue_rule": "D-1 12:00 Europe/Paris, data known up to the hour starting 10:00",
+    "hyperparameters": {
+      "max_iter": 500,
+      "learning_rate": 0.05,
+      "max_leaf_nodes": 63,
+      "min_samples_leaf": 40,
+      "l2_regularization": 1.0,
+      "early_stopping": false,
+      "random_state": 42
+    }
+  },
+  "summary": {
+    "overall": {
+      "model": {
+        "mae_mw": 177.00233238930883,
+        "rmse_mw": 238.3556799453156,
+        "mape_pct": 3.6056305089216547,
+        "hours": 17599.0
+      },
+      "persistence_d2": {
+        "mae_mw": 431.55404330283574,
+        "rmse_mw": 552.0381109004294,
+        "mape_pct": 9.253059713146497,
+        "hours": 17597.0
+      },
+      "persistence_d7": {
+        "mae_mw": 338.50181849178836,
+        "rmse_mw": 464.9380506402048,
+        "mape_pct": 6.824169289512271,
+        "hours": 17597.0
+      },
+      "mean_d2_d7": {
+        "mae_mw": 310.1346050014209,
+        "rmse_mw": 405.2592334778928,
+        "mape_pct": 6.482853285444847,
+        "hours": 17595.0
+      },
+      "climatology": {
+        "mae_mw": 375.9792924735309,
+        "rmse_mw": 484.9511317391156,
+        "mape_pct": 8.03647989914882,
+        "hours": 17599.0
+      }
+    },
+    "best_baseline": "mean_d2_d7",
+    "skill_vs_best_baseline_pct": 42.927254961277896,
+    "mae_ci95_mw": [
+      168.67822166868288,
+      185.43695953824232
+    ],
+    "mae_difference_vs_best_baseline_ci95_mw": [
+      -147.792595788537,
+      -116.84801490591505
+    ],
+    "mae_by_season_mw": {
+      "model": {
+        "autumn": 170.7,
+        "spring": 168.4,
+        "summer": 131.9,
+        "winter": 237.1
+      },
+      "mean_d2_d7": {
+        "autumn": 306.6,
+        "spring": 312.3,
+        "summer": 236.9,
+        "winter": 385.0
+      }
+    },
+    "mae_by_local_hour_mw": {
+      "0": 129.8,
+      "1": 126.0,
+      "2": 129.9,
+      "3": 129.7,
+      "4": 134.5,
+      "5": 139.2,
+      "6": 153.1,
+      "7": 163.9,
+      "8": 168.5,
+      "9": 178.7,
+      "10": 179.0,
+      "11": 196.0,
+      "12": 197.0,
+      "13": 202.8,
+      "14": 209.1,
+      "15": 216.8,
+      "16": 220.0,
+      "17": 209.5,
+      "18": 211.8,
+      "19": 211.4,
+      "20": 196.3,
+      "21": 186.7,
+      "22": 181.1,
+      "23": 177.5
+    },
+    "mae_by_horizon_mw": {
+      "(0, 18]": 130.1,
+      "(18, 24]": 163.6,
+      "(24, 30]": 207.0,
+      "(30, 40]": 196.3
+    },
+    "mae_top5pct_load_hours_mw": {
+      "model": 240.25300896646553,
+      "mean_d2_d7": 525.5519886363636
+    },
+    "daily_peak": {
+      "model": {
+        "peak_level_mae_mw": 190.1962635234603,
+        "peak_timing_mae_hours": 2.6480218281036834,
+        "days": 733.0
+      },
+      "mean_d2_d7": {
+        "peak_level_mae_mw": 326.21606412005457,
+        "peak_timing_mae_hours": 2.7980900409276943,
+        "days": 733.0
+      }
+    }
+  }
+}

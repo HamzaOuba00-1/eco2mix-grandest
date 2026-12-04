@@ -15,22 +15,24 @@ WattCast issues one **day-ahead forecast** per day: at 12:00 (Paris time) on day
 forecasts every hour of day D, using only data known at that time (up to the hour starting
 at 10:00, to allow for publication delay). Horizons therefore range from 14 to 38 hours.
 
-Rolling-origin backtest, run on 2026-12-04 with
-`wattcast evaluate --start 2024-12-01 --every 28`: 27 training runs, each model trained on
-all data up to two days before its first forecast, then used for 28 days. Test period:
-2024-12-01 → 2026-12-04 (17,599 hours, two full winters).
+Rolling-origin backtest, run on 2026-12-04 with `wattcast evaluate` (code of commit
+`83063ec`; full report in [`reports/backtest-2026-12-04.md`](reports/backtest-2026-12-04.md)).
+The model is retrained every 7 days, as planned in production: 105 training runs, each on all
+data up to two days before its first forecast. Test period: 2024-12-01 → 2026-12-04
+(17,599 hours, two full winters).
 
 | Forecast | MAE (MW) | RMSE (MW) | MAPE |
 |---|---|---|---|
-| **WattCast (gradient boosting, 21 features)** | **179** | **242** | **3.65 %** |
+| **WattCast (gradient boosting, 21 features)** | **177** | **238** | **3.61 %** |
 | Mean of the two persistences below | 310 | 405 | 6.48 % |
 | Persistence, same hour 7 days before | 339 | 465 | 6.82 % |
-| Climatology (month × weekday × hour) | 379 | 488 | 8.10 % |
+| Climatology (month × weekday × hour) | 376 | 485 | 8.04 % |
 | Persistence, same hour 2 days before | 432 | 552 | 9.25 % |
 
-- MAE 95 % interval (bootstrap over days): 170–188 MW.
-- Winter MAE 238 MW, summer 131 MW: the model has no weather data yet.
-- Daily peak level: MAE 191 MW; peak timing off by 2.6 h on average.
+- MAE 95 % interval (bootstrap over days): 169–185 MW.
+- Winter MAE 237 MW, summer 132 MW: the model has no weather data yet.
+- Hours with the 5 % highest load: MAE 240 MW. Daily peak level: MAE 190 MW; peak timing
+  off by 2.6 h on average.
 
 The baselines are the ones available at day-ahead issue time: "same hour yesterday" is
 unknown at noon for the afternoon and evening of D. They are weaker than the
