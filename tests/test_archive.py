@@ -72,7 +72,7 @@ def test_api_serves_the_archived_forecast(
     assert issued is not None
     with TestClient(app) as client:
         body = client.get("/forecast", params={"day": "2025-11-10"}).json()
-    assert body["source"] == "archive"
+    assert body["source"] == "issued"
     assert [p["forecast_mw"] for p in body["points"]] == [
         p["forecast_mw"] for p in issued["points"]
     ]
@@ -107,3 +107,37 @@ def test_monitoring_waits_for_enough_days() -> None:
     many = pd.concat([days] * 4)
     assert monitoring.summarize(many, 147.0)["status"] == "ok"
     assert monitoring.summarize(many, 100.0)["status"] == "degraded"
+
+
+def test_backfill_archives_complete_backtest_days_but_monitoring_ignores_them(
+    trained: Settings,
+) -> None:
+    from wattcast import backtest, intervals
+
+    y = hourly_frame("2025-05-01", 24 * 200)["y"]
+    predictions, _ = intervals.add_intervals(
+        backtest.run(y, pd.Timestamp("2025-10-01").date(), every_days=14)
+    )
+    written = archive.backfill(trained, predictions)
+    assert written >= 40
+    store = open_store(trained.artifacts_uri)
+    record = archive.read(store, pd.Timestamp("2025-10-26").date())  # 25-hour day
+    assert record is not None and record["source"] == "backtest"
+    assert len(record["points"]) == 25
+    assert archive.backfill(trained, predictions) == 0  # never overwrites
+
+    fill_database(trained, hourly_frame("2025-05-01", 24 * 200))
+    assert monitoring.run(trained)["scored_days"] == 0
+
+
+def test_page_and_model_endpoint(trained: Settings) -> None:
+    with TestClient(app) as client:
+        page = client.get("/")
+        assert page.status_code == 200
+        assert "not affiliated with RTE" in page.text
+        assert "Open-Meteo" in page.text
+        assert client.get("/app.js").status_code == 200
+        model = client.get("/model").json()
+    store = open_store(trained.artifacts_uri)
+    assert model["version"] == registry.champion(store)["version"]  # type: ignore[index]
+    assert model["holdout_mae_mw"] > 0

@@ -3,7 +3,7 @@
 ![CI](https://github.com/HamzaOuba00-1/eco2mix-grandest/actions/workflows/ci.yml/badge.svg)
 
 Hourly electricity consumption forecasting for the Grand Est region (France), built on RTE
-eCO2mix open data: ingestion, storage, gradient-boosting model, HTTP API and dashboard.
+eCO2mix open data: ingestion, storage, gradient-boosting model, HTTP API and web page.
 
 > **Work in progress.** This README is a stopgap while the project is being reworked; a full
 > version (live app, architecture diagram, screenshots) comes later. Every figure below comes
@@ -93,12 +93,18 @@ uv run wattcast train             # score, register the model, promote it if it 
 uv run wattcast issue             # after 12:00 Paris: issue and archive tomorrow's forecast
 uv run wattcast monitor           # score the issued forecasts against the actuals
 uv run wattcast evaluate --weather forecast   # rolling-origin backtest, weekly retraining
-uv run uvicorn wattcast.api:app   # API on http://localhost:8000/docs
+uv run wattcast backfill reports/backtest-2026-12-04-weather-forecast.parquet  # optional: history
+uv run uvicorn wattcast.api:app   # page on http://localhost:8000, API docs on /docs
 ```
 
-Local stack with Docker Compose (API, dashboard, Prefect server, hourly ingestion), after the
-commands above: `docker compose up -d`, then http://localhost:8501 (dashboard) and
-http://localhost:4200 (Prefect).
+Local stack with Docker Compose (API and page, Prefect server, hourly ingestion), after the
+commands above: `docker compose up -d`, then http://localhost:8000 and http://localhost:4200
+(Prefect).
+
+The page is static HTML, CSS and plain JavaScript served by the API itself: no framework, no
+external request, no cookie. Days before the service started come from the out-of-sample
+backtest (`wattcast backfill`) and are marked as such; they are never counted in the live
+scores.
 
 ## API
 

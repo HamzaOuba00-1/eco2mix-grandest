@@ -3,6 +3,10 @@
     forecasts/<target day>.json             the forecast as issued (never overwritten)
     forecasts/rejected/<day>-<time>.json    forecasts that failed the quality checks
 
+Each record has a source: "issued" (published by `wattcast issue`) or "backtest" (days before
+the service started, filled from the out-of-sample rolling-origin backtest so that the page
+has a history; they are excluded from online monitoring).
+
 The archive is what WattCast actually published: the API serves it, and online monitoring
 scores it, instead of recomputing past forecasts with today's model.
 """
@@ -18,7 +22,7 @@ import pandas as pd
 
 from wattcast import registry, storage
 from wattcast.artifacts import ArtifactStore, open_store, read_json, write_json
-from wattcast.config import Settings
+from wattcast.config import LOCAL_TZ, Settings
 from wattcast.features import local_day_hours
 from wattcast.forecasting import DayAheadForecast, forecast_day, latest_target_day
 from wattcast.ingest import MAX_PLAUSIBLE_MW as MAX_MW
@@ -89,6 +93,7 @@ def to_record(forecast: DayAheadForecast, version: str, issued_at: pd.Timestamp)
         "complete_inputs": forecast.complete_inputs,
         "missing_weather_hours": forecast.missing_weather_hours,
         "model_version": version,
+        "source": "issued",
         "points": points,
     }
 
@@ -104,6 +109,47 @@ def read(store: ArtifactStore, day: date) -> dict[str, Any] | None:
 def issued_days(store: ArtifactStore) -> list[date]:
     keys = [k for k in store.list("forecasts/") if k.count("/") == 1 and k.endswith(".json")]
     return [date.fromisoformat(k.removeprefix("forecasts/").removesuffix(".json")) for k in keys]
+
+
+def backfill(settings: Settings, predictions: pd.DataFrame) -> int:
+    """Archive the complete days of a backtest (as written by `wattcast evaluate`).
+
+    Never overwrites a day already in the archive. Returns the number of days written.
+    """
+    store = open_store(settings.artifacts_uri)
+    local_days = pd.DatetimeIndex(predictions.index).tz_convert(LOCAL_TZ).date
+    written = 0
+    for day in sorted(set(local_days)):
+        rows = predictions[local_days == day]
+        hours = local_day_hours(pd.Timestamp(day))
+        if len(rows) != len(hours) or not rows.index.equals(hours):
+            continue  # incomplete day
+        issue_time = pd.Timestamp(rows["issue_time"].iloc[0])
+        trained_until = (pd.Timestamp(rows["origin"].iloc[0]) - pd.Timedelta(days=2)).date()
+        points = []
+        for ts, row in zip(hours, rows.to_dict("records"), strict=True):
+            point: dict[str, Any] = {
+                "timestamp": ts.isoformat(),
+                "forecast_mw": round(float(row["model"]), 1),
+            }
+            for name in ("lower_80", "upper_80", "lower_95", "upper_95"):
+                if name in row and pd.notna(row[name]):
+                    point[f"{name}_mw"] = round(float(row[name]), 1)
+            points.append(point)
+        record = {
+            "target_day": str(day),
+            "issued_at": issue_time.isoformat(),
+            "nominal_issue_time": issue_time.isoformat(),
+            "data_cutoff": (issue_time - pd.Timedelta(hours=2)).isoformat(),
+            "last_observation": (issue_time - pd.Timedelta(hours=2)).isoformat(),
+            "complete_inputs": True,
+            "missing_weather_hours": 0,
+            "model_version": f"backtest, trained up to {trained_until}",
+            "source": "backtest",
+            "points": points,
+        }
+        written += write_json(store, forecast_key(day), record, if_absent=True)
+    return written
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WattCast · Grand Est electricity forecast</title>
+  <meta name="description" content="Day-ahead hourly electricity consumption forecast for the Grand Est region (France), with prediction intervals, built on RTE eCO2mix open data.">
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="./">
+      <img src="logo.svg" alt="" width="36" height="36">
+      <span>WattCast</span>
+    </a>
+    <nav>
+      <a href="#track-record">Track record</a>
+      <a href="#method">Method</a>
+      <a href="docs">API</a>
+      <a href="https://github.com/HamzaOuba00-1/eco2mix-grandest">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="intro">
+      <h1>Electricity consumption in Grand Est, forecast a day ahead, hour by hour</h1>
+      <p class="lead">A day-ahead forecast issued every day at 12:00 (Paris time), with 80 % and
+        95 % prediction intervals, compared with the actual consumption once RTE publishes it.</p>
+    </section>
+
+    <section class="tiles" aria-live="polite">
+      <div class="tile">
+        <div class="tile-label">Forecast peak for <span id="peak-day">…</span></div>
+        <div class="tile-value hero" id="peak-value">…</div>
+        <div class="tile-note" id="peak-note"></div>
+      </div>
+      <div class="tile">
+        <div class="tile-label">Forecast consumption for the day</div>
+        <div class="tile-value" id="energy-value">…</div>
+        <div class="tile-note" id="energy-note"></div>
+      </div>
+      <div class="tile">
+        <div class="tile-label">Issued</div>
+        <div class="tile-value small" id="issued-value">…</div>
+        <div class="tile-note" id="issued-note"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2>Forecast and actual consumption</h2>
+          <p class="sub">Megawatts, hourly, Paris time. Each day is forecast at noon the day
+            before, with only the data known then.</p>
+        </div>
+        <div class="controls" role="group" aria-label="Period">
+          <button type="button" data-days="3">4 days</button>
+          <button type="button" data-days="6" aria-pressed="true">7 days</button>
+          <button type="button" data-days="13">14 days</button>
+        </div>
+      </div>
+      <ul class="legend" aria-label="Legend">
+        <li><span class="key key-line forecast"></span>Forecast</li>
+        <li><span class="key key-band band80"></span>80 % interval</li>
+        <li><span class="key key-band band95"></span>95 % interval</li>
+        <li><span class="key key-line actual"></span>Actual</li>
+      </ul>
+      <div class="chart" id="chart" role="img" aria-label="Line chart of forecast and actual consumption"></div>
+      <div class="tooltip" id="tooltip" hidden></div>
+      <details class="table-view">
+        <summary>Show the data as a table</summary>
+        <div class="table-scroll"><table id="table"></table></div>
+      </details>
+      <p class="status" id="status" hidden></p>
+    </section>
+
+    <section class="card" id="track-record">
+      <h2>Track record</h2>
+      <div class="grid2">
+        <div>
+          <h3>Live, on the forecasts actually issued</h3>
+          <dl class="facts" id="live"></dl>
+        </div>
+        <div>
+          <h3>Backtest, 2024-12-01 to 2026-12-04</h3>
+          <p class="sub">Rolling-origin backtest, retrained every 7 days, 17,599 hours, run on
+            2026-12-04 (<a href="https://github.com/HamzaOuba00-1/eco2mix-grandest/blob/main/reports/backtest-2026-12-04-weather-forecast.md">full report</a>).</p>
+          <table class="scores">
+            <thead><tr><th>Forecast</th><th>MAE</th><th>MAPE</th></tr></thead>
+            <tbody>
+              <tr><td>WattCast, with weather forecasts</td><td>147 MW</td><td>3.03 %</td></tr>
+              <tr><td>WattCast, without weather</td><td>177 MW</td><td>3.61 %</td></tr>
+              <tr><td>Mean of persistence D-2 and D-7</td><td>310 MW</td><td>6.48 %</td></tr>
+              <tr><td>Climatology</td><td>376 MW</td><td>8.04 %</td></tr>
+            </tbody>
+          </table>
+          <p class="sub">Intervals: 79.2 % of actuals inside the 80 % band, 94.6 % inside the
+            95 % band (from 2025-02-16).</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="method">
+      <h2>Method</h2>
+      <ul class="method">
+        <li><strong>Issue rule.</strong> At 12:00 on day D-1, WattCast forecasts the 24 hours
+          of day D using only data published by then: consumption up to the hour starting at
+          10:00, and the weather forecast available at that time.</li>
+        <li><strong>Model.</strong> Gradient boosting (scikit-learn) on lagged consumption,
+          calendar and holidays, and weather forecasts for the five largest cities of the
+          region. Retrained weekly; a new version is served only if it passes quality
+          guardrails, and the previous one can be restored at any time.</li>
+        <li><strong>Intervals.</strong> Adaptive split conformal prediction on the errors of
+          the last 84 days of forecasts, by horizon.</li>
+        <li><strong>Accountability.</strong> Every forecast is archived as issued and never
+          rewritten; the live scores above are computed on that archive.</li>
+      </ul>
+      <p class="sub" id="model-line"></p>
+    </section>
+  </main>
+
+  <footer>
+    <p>Consumption data: RTE éCO2mix, via <a href="https://odre.opendatasoft.com">ODRÉ</a>,
+      <a href="https://www.etalab.gouv.fr/licence-ouverte-open-licence/">Licence Ouverte v2.0</a>.
+      <a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a>
+      (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>): ECMWF IFS
+      forecasts and ERA5 reanalysis (Copernicus Climate Change Service).</p>
+    <p>WattCast is an independent project, not affiliated with RTE. No cookies, no tracking,
+      no personal data collected. © Hamza Ouba.</p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

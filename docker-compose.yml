@@ -1,4 +1,4 @@
-# Local stack: API, dashboard, Prefect server and the hourly ingestion flow.
+# Local stack: API and web page, Prefect server and the hourly ingestion flow.
 # Prepare data and model first: uv run wattcast ingest history && uv run wattcast ingest realtime
 # && uv run wattcast ingest weather && uv run wattcast train
 services:
@@ -17,24 +17,6 @@ services:
       timeout: 10s
       retries: 3
       start_period: 20s
-    restart: unless-stopped
-
-  dashboard:
-    build: .
-    ports:
-      - "8501:8501"
-    environment:
-      # 'api' is the service name, resolved by Docker's internal DNS
-      API_URL: http://api:8000
-    command: >
-      streamlit run src/wattcast/dashboard.py
-      --server.port=8501
-      --server.address=0.0.0.0
-      --server.headless=true
-    depends_on:
-      api:
-        # started, not healthy: the dashboard must also show stale data, with a warning
-        condition: service_started
     restart: unless-stopped
 
   prefect-server:

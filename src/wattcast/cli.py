@@ -84,6 +84,11 @@ def _issue(args: argparse.Namespace) -> None:
     _print(asdict(result))
 
 
+def _backfill(args: argparse.Namespace) -> None:
+    predictions = pd.read_parquet(args.predictions)
+    _print({"days_written": archive.backfill(get_settings(), predictions)})
+
+
 def _monitor(args: argparse.Namespace) -> None:
     result = monitoring.run(get_settings())
     _print({k: v for k, v in result.items() if k != "days"})
@@ -178,6 +183,12 @@ def build_parser() -> argparse.ArgumentParser:
         "issue", help="issue and archive the latest day-ahead forecast (after 12:00 Paris)"
     )
     issue_cmd.set_defaults(handler=_issue)
+
+    backfill_cmd = commands.add_parser(
+        "backfill", help="archive the days of a backtest (history before the service started)"
+    )
+    backfill_cmd.add_argument("predictions", type=Path, help="reports/backtest-<...>.parquet")
+    backfill_cmd.set_defaults(handler=_backfill)
 
     monitor_cmd = commands.add_parser("monitor", help="score the issued forecasts online")
     monitor_cmd.set_defaults(handler=_monitor)

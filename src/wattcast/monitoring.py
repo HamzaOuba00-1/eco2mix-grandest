@@ -29,6 +29,8 @@ def issued_points(store: ArtifactStore) -> pd.DataFrame:
         record = archive.read(store, day)
         if record is None:  # pragma: no cover - deleted between list and read
             continue
+        if record.get("source", "issued") != "issued":
+            continue  # backtest days are not live forecasts
         for point in record["points"]:
             rows.append(
                 {

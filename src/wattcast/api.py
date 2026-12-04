@@ -8,11 +8,13 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import date, datetime
+from pathlib import Path
 from typing import Annotated, Any
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import wattcast
@@ -24,6 +26,7 @@ from wattcast.monitoring import MONITORING
 from wattcast.weather import WeatherStore
 
 STATE: dict[str, Any] = {}
+WEB_DIR = Path(__file__).parent / "web"
 CHAMPION_CHECK_SECONDS = 300  # a promotion or rollback is picked up within 5 minutes
 
 
@@ -49,8 +52,10 @@ class Forecast(BaseModel):
     complete_inputs: bool = Field(description="False if data was missing at issue time")
     model_version: str
     source: str = Field(
-        description="'archive': as issued that day; 'recomputed': computed now with the "
-        "current champion and the data known at issue time (day not in the archive)"
+        description="'issued': as published that day; 'backtest': out-of-sample backtest "
+        "forecast (days before the service started); 'recomputed': computed now by the "
+        "current model with the data known at issue time (that model may have been trained "
+        "on that day)"
     )
     points: list[ForecastPoint]
 
@@ -153,11 +158,10 @@ def forecast(
     settings = get_settings()
     y = load_series()["y"]
     record = archive.read(open_store(settings.artifacts_uri), target)
-    source = "archive"
+    source = "recomputed" if record is None else str(record.get("source", "issued"))
     if record is None:
         result = forecast_day(y, bundle, target, WeatherStore.load(settings.weather_dir))
         record = archive.to_record(result, bundle["version"], pd.Timestamp.now(tz="UTC"))
-        source = "recomputed"
     points = []
     for point in record["points"]:
         ts = pd.Timestamp(point["timestamp"])
@@ -195,3 +199,27 @@ def history(
         Point(timestamp=ts.to_pydatetime(), consumption_mw=float(v))
         for ts, v in zip(pd.DatetimeIndex(observed.index), observed.to_numpy(), strict=True)
     ]
+
+
+@app.get("/model")
+def model() -> dict[str, Any]:
+    """The champion model: version, training data and held-out scores."""
+    bundle = champion_bundle()
+    meta = bundle["metadata"]
+    store = open_store(get_settings().artifacts_uri)
+    pointer = registry.champion(store) or {}
+    return {
+        "version": bundle["version"],
+        "champion_since": pointer.get("since"),
+        "trained_at": meta["trained_at"],
+        "data_start": meta["data_start"],
+        "data_end": meta["data_end"],
+        "weather": bundle.get("weather"),
+        "holdout_start": meta["holdout"]["start"],
+        "holdout_mae_mw": round(meta["holdout"]["overall"]["model"]["mae_mw"], 1),
+        "features": len(bundle["features"]),
+    }
+
+
+# The web page (index.html and its assets), mounted last so the API routes above win.
+app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
