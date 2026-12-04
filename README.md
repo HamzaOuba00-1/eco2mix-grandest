@@ -1,110 +1,90 @@
-# ⚡ Prévision de la consommation électrique — Grand Est
+# ⚡ WattCast
 
 ![CI](https://github.com/HamzaOuba00-1/eco2mix-grandest/actions/workflows/ci.yml/badge.svg)
 
-Pipeline MLOps de bout en bout sur les données ouvertes éCO2mix (RTE) :
-ingestion orchestrée, stockage analytique, modèle de prévision, API et dashboard.
-Le tout conteneurisé, testé et intégré en continu.
+Hourly electricity consumption forecasting for the Grand Est region (France), built on RTE
+eCO2mix open data: ingestion, storage, gradient-boosting model, HTTP API and dashboard.
 
-> Prévision de la consommation électrique régionale à 24 h, avec une erreur
-> moyenne de **162 MW (3,4 %)** — soit **33 % de mieux** qu'une baseline de
-> persistance, sur une année de test hors échantillon.
+> **Work in progress.** This README is a stopgap while the project is being reworked; a full
+> version (live app, architecture diagram, screenshots) comes later. Every figure below comes
+> from a dated run.
 
-![Dashboard](docs/dashboard.png)
+## Results
 
+Measured on 2026-12-04 with `wattcast train`. Training: 2013-01-01 → 2025-07-31 (110,269 h).
+Test: 2025-08-01 → 2026-12-04 07:00 UTC (11,766 h never seen in training).
 
-## Architecture
+| Model | MAE (MW) | RMSE (MW) | MAPE |
+|---|---|---|---|
+| Persistence, same hour yesterday | 276 | 384 | 5.91 % |
+| Persistence, same hour last week | 321 | 446 | 6.48 % |
+| Climatology (month × weekday × hour) | 366 | 471 | 7.82 % |
+| Mean of the two persistences | 240 | 322 | 4.97 % |
+| **Gradient boosting (22 features)** | **161** | **214** | **3.34 %** |
 
-API RTE → **Prefect** (flow horaire, retries, contrôle qualité) → **DuckDB**
-(119 000 h, 2013 → aujourd'hui) → **modèle GBM** → **FastAPI** → **Streamlit**.
+The model cuts the MAE of the best baseline by 33 %.
 
-| Service | URL |
+**What "24 hours ahead" means here.** Each hour T is forecast from consumption known up to
+T − 24 h. This is a rolling 24-hour-ahead forecast, not a day-ahead forecast issued once the
+day before: issued at noon for the whole next day, inputs are at least 36 h old, and an audit
+run on 2026-12-01 measured a MAE of 203 MW (4.12 %) in that setting. The evaluation will move
+to the day-ahead setting.
+
+## Known limitations
+
+- No weather data yet: the error is about twice as high in winter (MAE 220 MW in January
+  against 102 MW in August, same run).
+- A single test split, no rolling-origin backtest, no automatic retraining yet.
+- The RTE forecast is not published per region in the open data, so there is no official
+  benchmark for Grand Est.
+
+## Quick start
+
+Requires [uv](https://docs.astral.sh/uv/) and Python 3.12.
+
+```powershell
+uv sync --all-extras
+uv run wattcast ingest history    # one-off backfill, 2013 to end of month M-1 (~2 min)
+uv run wattcast ingest realtime   # latest months, safe to rerun at any time
+uv run wattcast train             # evaluate on the held-out period, save models/model.joblib
+uv run uvicorn wattcast.api:app   # API on http://localhost:8000/docs
+```
+
+Local stack with Docker Compose (API, dashboard, Prefect server, hourly ingestion), after the
+commands above: `docker compose up -d`, then http://localhost:8501 (dashboard) and
+http://localhost:4200 (Prefect).
+
+## API
+
+| Endpoint | Purpose |
 |---|---|
-| API (docs interactives) | http://localhost:8000/docs |
-| Dashboard | http://localhost:8501 |
-| Prefect | http://localhost:4200 |
+| `GET /forecast` | Next 24 hours after the last observation, with `stale` and `data_age_hours` |
+| `GET /history?hours=168` | Most recent observed hours |
+| `GET /health` | 200 when the model is loaded and data is fresh (≤ 6 h), 503 otherwise |
 
-## Démarrage
+## Data pipeline
 
-    git clone git@github.com:HamzaOuba00-1/eco2mix-grandest.git
-    cd eco2mix-grandest
-    python -m venv .venv && source .venv/bin/activate
-    pip install -r requirements.txt
-
-    python -m src.ingest_historique    # backfill 2013 -> M-1
-    python -m src.base_de_donnees      # creation DuckDB
-    python -m src.ingest_temps_reel    # donnees recentes
-    python -m src.modele               # entrainement
-
-    docker compose up -d
-
-
-## Données
-
-Deux sources complémentaires, imposées par le cycle de vie des données RTE :
-
-| Source | Rôle | Pas | Couverture |
+| Source | Role | Step | Coverage |
 |---|---|---|---|
-| `eco2mix-regional-cons-def` | backfill unique | 30 min | 2013 → M-1 |
-| `eco2mix-regional-tr` | ingestion horaire | 15 min | ~45 jours glissants |
+| `eco2mix-regional-cons-def` | one-off backfill | 30 min | 2013 → end of month M-1 |
+| `eco2mix-regional-tr` | hourly incremental updates | 15 min | last few months, reloaded by RTE at the start of each month |
 
-Le dataset temps réel étant **effacé chaque mois**, l'ingestion continue est ce
-qui permet de conserver l'historique. Les deux sources sont normalisées au pas
-horaire, en UTC, dans une table unique avec traçabilité de l'origine.
+Both are averaged to hourly UTC values and stored in DuckDB with the hour as primary key, so
+every ingestion is idempotent. Realtime downloads use the export endpoint and are rejected if
+the row count changes during the download (RTE reloads that dataset in place). Hours with a
+missing quarter-hour are skipped until complete, and values outside 1,000–12,000 MW fail the
+quality checks.
 
-## Modèle
+## Development
 
-`HistGradientBoostingRegressor`, 22 variables : décalages (24 h à 336 h),
-agrégats glissants, calendrier (heure, jour, mois, jours fériés) avec encodage
-cyclique. Découpage temporel strict, sans mélange aléatoire.
+```powershell
+uv run pytest --cov      # tests and coverage
+uv run mypy              # strict type checking
+uv run ruff check src tests
+uv run pre-commit install
+```
 
-| Modèle | MAE | RMSE | MAPE |
-|---|---|---|---|
-| Persistance J-1 | 275 MW | 384 MW | 5,88 % |
-| Persistance J-7 | 330 MW | 457 MW | 6,70 % |
-| Climatologie | 347 MW | 443 MW | 7,34 % |
-| Moyenne J-1/J-7 (baseline) | 243 MW | 325 MW | 5,04 % |
-| **Gradient boosting** | **162 MW** | **215 MW** | **3,36 %** |
+## Data source and licence
 
-Période de test : 2025-08 → 2026-08 (9 133 heures jamais vues à l'entraînement).
-
-
-## Limites identifiées
-
-**Pas de données météo.** `lag_24` domine largement l'importance des variables :
-il sert de proxy à la température. Conséquence mesurée — l'erreur double en
-hiver (222 MW en janvier contre 102 MW en août), période où la thermosensibilité
-est maximale et où la prévision a le plus de valeur. L'intégration de
-Météo-France est l'axe d'amélioration prioritaire.
-
-**DuckDB mono-écrivain.** Adapté ici (un seul processus écrit), à remplacer par
-PostgreSQL en cas d'écritures concurrentes.
-
-**Pas de validation croisée temporelle** ni de réentraînement automatique.
-
-## Qualité
-
-- 9 tests unitaires, dont un test de **non-fuite de données** vérifiant
-  qu'aucune variable ne contient d'information future
-- CI GitHub Actions : ruff, pytest, build Docker
-- `DeprecationWarning` traités comme des erreurs
-- Ingestion **idempotente** (clé primaire + UPSERT), rejouable sans effet de bord
-- Endpoint `/health` contrôlant la **fraîcheur des données**, pas seulement la
-  disponibilité du service
-
-## Structure
-
-    src/
-    ├── ingest_historique.py   backfill via l'endpoint d'export
-    ├── ingest_temps_reel.py   ingestion incrementale (watermark + recouvrement)
-    ├── base_de_donnees.py     schema DuckDB et connexion
-    ├── baseline.py            baselines de reference
-    ├── modele.py              variables et entrainement
-    ├── api.py                 FastAPI
-    ├── dashboard.py           Streamlit
-    └── flux.py                flow Prefect
-
-## Source des données
-
-[ODRÉ — Open Data Réseaux Énergies](https://odre.opendatasoft.com), RTE.
-Licence Ouverte / Open Licence.
+Consumption data: RTE eCO2mix via [ODRÉ](https://odre.opendatasoft.com), Licence Ouverte v2.0
+(Etalab). WattCast is not affiliated with RTE. No personal data is collected.

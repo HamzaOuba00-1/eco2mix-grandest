@@ -1,3 +1,6 @@
+# Local stack: API, dashboard, Prefect server and the hourly ingestion flow.
+# Prepare data and model first: uv run wattcast ingest history && uv run wattcast ingest realtime
+# && uv run wattcast train
 services:
   api:
     build: .
@@ -7,6 +10,7 @@ services:
       - ./data:/app/data
       - ./models:/app/models
     healthcheck:
+      # /health returns 503 when the data is stale: the container then shows "unhealthy".
       test: ["CMD", "python", "-c",
              "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 30s
@@ -20,18 +24,17 @@ services:
     ports:
       - "8501:8501"
     environment:
-      # 'api' est le nom du service : Docker resout ce nom en interne
+      # 'api' is the service name, resolved by Docker's internal DNS
       API_URL: http://api:8000
-    volumes:
-      - ./data:/app/data
     command: >
-      streamlit run src/dashboard.py
+      streamlit run src/wattcast/dashboard.py
       --server.port=8501
       --server.address=0.0.0.0
       --server.headless=true
     depends_on:
       api:
-        condition: service_healthy
+        # started, not healthy: the dashboard must also show stale data, with a warning
+        condition: service_started
     restart: unless-stopped
 
   prefect-server:
@@ -59,7 +62,7 @@ services:
       - ./data:/app/data
     environment:
       PREFECT_API_URL: http://prefect-server:4200/api
-    command: python -m src.flux --deploy
+    command: wattcast flow --serve
     depends_on:
       prefect-server:
         condition: service_healthy

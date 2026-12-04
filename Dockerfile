@@ -1,28 +1,30 @@
 FROM python:3.12-slim
 
-# Empeche Python d'ecrire des .pyc et force la sortie non bufferisee
-# (sans ca, les logs n'apparaissent pas en temps reel dans docker logs)
+# No .pyc files, unbuffered logs (visible in real time in `docker logs`).
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    TZ=Europe/Paris
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
+    PATH="/opt/venv/bin:$PATH"
+
+COPY --from=ghcr.io/astral-sh/uv:0.13.7 /uv /usr/local/bin/uv
 
 WORKDIR /app
 
-# Les dependances AVANT le code : cette couche est mise en cache et n'est
-# reconstruite que si requirements.txt change (voir explication plus bas).
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Dependencies first: this layer is rebuilt only when pyproject.toml or uv.lock change.
+COPY pyproject.toml uv.lock README.md ./
+RUN uv sync --frozen --no-dev --all-extras --no-install-project
 
 COPY src/ ./src/
+RUN uv sync --frozen --no-dev --all-extras
 
-# Utilisateur non-root : un conteneur compromis n'a pas les droits admin
-# Tous les dossiers montes en volume doivent exister ET appartenir a
-# appuser : Docker cree les points de montage manquants en tant que root,
-# ce qui rend le volume inaccessible a l'utilisateur non-privilegie.
+# Non-root user. Mounted folders must exist and belong to it: Docker creates missing
+# mount points as root, which would make the volumes unwritable.
 RUN useradd --create-home appuser \
     && mkdir -p /app/data /app/models /app/.prefect \
     && chown -R appuser:appuser /app
 USER appuser
 
 EXPOSE 8000
-CMD ["uvicorn", "src.api:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "wattcast.api:app", "--host", "0.0.0.0", "--port", "8000"]
