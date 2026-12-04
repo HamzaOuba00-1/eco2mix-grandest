@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import datetime
-from typing import Any
+from datetime import date, datetime
+from typing import Annotated, Any
 
 import joblib
 import pandas as pd
@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 import wattcast
 from wattcast import storage
 from wattcast.config import get_settings
-from wattcast.forecasting import forecast_next
+from wattcast.forecasting import forecast_day, latest_target_day
 
 STATE: dict[str, Any] = {}
 
@@ -29,14 +29,19 @@ class Point(BaseModel):
     consumption_mw: float
 
 
+class ForecastPoint(BaseModel):
+    timestamp: datetime = Field(description="Start of the hour, UTC")
+    forecast_mw: float
+    actual_mw: float | None = Field(description="Observed value, once available")
+
+
 class Forecast(BaseModel):
-    generated_at: datetime
-    last_observation: datetime
-    data_age_hours: float = Field(description="Hours since the end of the last observed hour")
-    stale: bool = Field(description="True when the data is older than the freshness threshold")
-    horizon_hours: int
+    target_day: date = Field(description="Local (Europe/Paris) day covered by the forecast")
+    issued_at: datetime = Field(description="Issue time: 12:00 Europe/Paris the day before, UTC")
+    data_cutoff: datetime = Field(description="Start of the newest hour the forecast may use")
+    complete_inputs: bool = Field(description="False if data was missing at issue time")
     model_trained_at: str | None
-    points: list[Point]
+    points: list[ForecastPoint]
 
 
 class Health(BaseModel):
@@ -106,24 +111,42 @@ def health() -> Any:
 
 
 @app.get("/forecast", response_model=Forecast)
-def forecast() -> Forecast:
-    """Forecast for the hours that follow the last observation. Check `stale` before use."""
+def forecast(
+    day: Annotated[
+        date | None, Query(description="Local day; default: the latest issued forecast")
+    ] = None,
+) -> Forecast:
+    """Day-ahead forecast of every hour of a local day, issued the day before at 12:00.
+
+    Past days are recomputed with the data known at their issue time, next to the actuals.
+    """
     if not STATE:
         raise HTTPException(503, "Model not loaded")
-    frame = load_series()
-    values = forecast_next(frame, STATE)
-    last = values.index.min() - pd.Timedelta(hours=1)
-    age = data_age_hours(last)
+    latest = latest_target_day(pd.Timestamp.now(tz="UTC"))
+    target = day or latest
+    if target > latest:
+        raise HTTPException(404, f"The forecast for {target} is issued on the day before at 12:00")
+    y = load_series()["y"]
+    result = forecast_day(y, STATE, target)
+    actual = y.reindex(result.values.index)
     return Forecast(
-        generated_at=pd.Timestamp.now(tz="UTC").to_pydatetime(),
-        last_observation=last.to_pydatetime(),
-        data_age_hours=age,
-        stale=age > get_settings().max_data_age_hours,
-        horizon_hours=int(STATE["horizon_hours"]),
+        target_day=result.target_day,
+        issued_at=result.issued_at.to_pydatetime(),
+        data_cutoff=result.data_cutoff.to_pydatetime(),
+        complete_inputs=result.complete_inputs,
         model_trained_at=STATE.get("metadata", {}).get("trained_at"),
         points=[
-            Point(timestamp=ts.to_pydatetime(), consumption_mw=round(float(v), 1))
-            for ts, v in zip(pd.DatetimeIndex(values.index), values.to_numpy(), strict=True)
+            ForecastPoint(
+                timestamp=ts.to_pydatetime(),
+                forecast_mw=round(float(value), 1),
+                actual_mw=None if pd.isna(real) else float(real),
+            )
+            for ts, value, real in zip(
+                pd.DatetimeIndex(result.values.index),
+                result.values.to_numpy(),
+                actual.to_numpy(),
+                strict=True,
+            )
         ],
     )
 

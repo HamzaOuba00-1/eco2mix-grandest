@@ -1,26 +1,56 @@
-"""Produce the forecast for the hours that follow the last observation."""
+"""Produce the current day-ahead forecast exactly as it is evaluated in backtests."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import date
 from typing import Any
 
 import pandas as pd
 
-from wattcast.features import build_features
-from wattcast.storage import add_calendar
+from wattcast.config import LOCAL_TZ
+from wattcast.features import (
+    ISSUE_HOUR_LOCAL,
+    build_features,
+    issue_times,
+    last_known_hours,
+    local_day_hours,
+)
 
 
-def forecast_next(frame: pd.DataFrame, bundle: dict[str, Any]) -> pd.Series:
-    """Forecast the `horizon_hours` hours after the last observed hour.
+@dataclass(frozen=True)
+class DayAheadForecast:
+    target_day: date
+    issued_at: pd.Timestamp  # UTC
+    data_cutoff: pd.Timestamp  # start of the last hour the forecast may use, UTC
+    last_observation: pd.Timestamp  # start of the last hour actually available, UTC
+    values: pd.Series  # forecast MW, indexed by UTC hour
 
-    Each forecast hour T uses only values up to T - horizon, all of which are observed.
-    """
-    horizon = int(bundle["horizon_hours"])
-    observed = frame[frame["y"].notna()]
-    last = pd.Timestamp(observed.index.max())
-    future = pd.date_range(last + pd.Timedelta(hours=1), periods=horizon, freq="1h", tz="UTC")
+    @property
+    def complete_inputs(self) -> bool:
+        """False when data was missing at issue time (the forecast is then degraded)."""
+        return self.last_observation >= self.data_cutoff
 
-    extended = frame.loc[:last, ["y"]].reindex(frame.loc[:last].index.union(future))
-    features = build_features(add_calendar(extended), horizon).loc[future, bundle["features"]]
-    values = bundle["model"].predict(features)
-    return pd.Series(values, index=future, name="forecast_mw")
+
+def latest_target_day(now: pd.Timestamp) -> date:
+    """Day covered by the most recent forecast: tomorrow after 12:00 local, today before."""
+    local = now.tz_convert(LOCAL_TZ)
+    offset = 1 if local.hour >= ISSUE_HOUR_LOCAL else 0
+    return (local + pd.Timedelta(days=offset)).date()
+
+
+def forecast_day(y: pd.Series, bundle: dict[str, Any], day: date) -> DayAheadForecast:
+    """Forecast every hour of local `day`, using only data known at its issue time."""
+    targets = local_day_hours(pd.Timestamp(day))
+    issued = issue_times(targets[:1])[0]
+    cutoff = last_known_hours(pd.DatetimeIndex([issued]))[0]
+    known = y.loc[:cutoff]
+    features = build_features(known, targets)[bundle["features"]]
+    values = pd.Series(bundle["model"].predict(features), index=targets, name="forecast_mw")
+    return DayAheadForecast(
+        target_day=day,
+        issued_at=issued,
+        data_cutoff=cutoff,
+        last_observation=pd.Timestamp(known.dropna().index.max()),
+        values=values,
+    )

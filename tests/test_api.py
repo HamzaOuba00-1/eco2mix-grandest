@@ -49,18 +49,31 @@ def test_health_is_503_with_stale_data(stale: TestClient) -> None:
     assert response.json()["status"] == "stale"
 
 
-def test_forecast_flags_stale_data(stale: TestClient) -> None:
+def test_forecast_with_missing_inputs_is_flagged(stale: TestClient) -> None:
     body = stale.get("/forecast").json()
-    assert body["stale"] is True
-    assert len(body["points"]) == 24
+    assert body["complete_inputs"] is False
+    assert len(body["points"]) in (23, 24, 25)
 
 
-def test_forecast_starts_after_last_observation(fresh: TestClient) -> None:
+def test_latest_forecast_covers_a_local_day(fresh: TestClient) -> None:
     body = fresh.get("/forecast").json()
-    assert body["stale"] is False
-    first = pd.Timestamp(body["points"][0]["timestamp"])
-    assert first == pd.Timestamp(body["last_observation"]) + pd.Timedelta(hours=1)
+    assert body["complete_inputs"] is True
     assert body["model_trained_at"]
+    first = pd.Timestamp(body["points"][0]["timestamp"]).tz_convert("Europe/Paris")
+    assert first.hour == 0 and str(first.date()) == body["target_day"]
+    issued = pd.Timestamp(body["issued_at"]).tz_convert("Europe/Paris")
+    assert issued.hour == 12 and (first.normalize() - issued.normalize()).days == 1
+
+
+def test_past_forecast_comes_with_actuals(fresh: TestClient) -> None:
+    yesterday = (pd.Timestamp.now(tz="Europe/Paris") - pd.Timedelta(days=2)).date()
+    body = fresh.get("/forecast", params={"day": str(yesterday)}).json()
+    assert all(point["actual_mw"] is not None for point in body["points"])
+
+
+def test_future_forecast_is_not_issued_yet(fresh: TestClient) -> None:
+    later = (pd.Timestamp.now(tz="Europe/Paris") + pd.Timedelta(days=3)).date()
+    assert fresh.get("/forecast", params={"day": str(later)}).status_code == 404
 
 
 def test_history_returns_requested_hours(fresh: TestClient) -> None:

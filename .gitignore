@@ -14,3 +14,6 @@ data/
 models/
 *.duckdb
 *.joblib
+
+# Backtest predictions are large and rebuilt by `wattcast evaluate`; reports (.md/.json) are kept
+reports/*.parquet

@@ -8,10 +8,13 @@ import logging
 import sys
 from collections.abc import Sequence
 from dataclasses import asdict
+from datetime import date
+from pathlib import Path
 from typing import Any
 
-from wattcast import ingest, training
-from wattcast.config import get_settings
+from wattcast import backtest, ingest, report, storage, training
+from wattcast.config import PROJECT_ROOT, get_settings
+from wattcast.evaluation import summarize
 
 
 def _print(payload: Any) -> None:
@@ -21,15 +24,29 @@ def _print(payload: Any) -> None:
 def _ingest(args: argparse.Namespace) -> None:
     settings = get_settings()
     if args.source == "history":
-        report = ingest.ingest_history(settings, refresh=args.refresh)
+        result = ingest.ingest_history(settings, refresh=args.refresh)
     else:
-        report = ingest.ingest_realtime(settings)
-    _print(asdict(report))
+        result = ingest.ingest_realtime(settings)
+    _print(asdict(result))
 
 
 def _train(args: argparse.Namespace) -> None:
-    report = training.train(get_settings(), importance=args.importance)
-    _print(asdict(report))
+    result = training.train(get_settings())
+    _print(asdict(result))
+
+
+def _evaluate(args: argparse.Namespace) -> None:
+    with storage.connect(get_settings().database_file, read_only=True) as con:
+        y = storage.load_series(con)["y"]
+    predictions = backtest.run(y, args.start, args.end, args.every)
+    summary = summarize(predictions)
+    command = f"wattcast evaluate --start {args.start} --every {args.every}"
+    if args.end:
+        command += f" --end {args.end}"
+    meta = report.conditions(predictions, args.every, command)
+    path = report.write(summary, meta, predictions, args.output)
+    print(path.read_text(encoding="utf-8"))
+    print(f"Report written to {path}")
 
 
 def _flow(args: argparse.Namespace) -> None:
@@ -55,11 +72,24 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ingest_cmd.set_defaults(handler=_ingest)
 
-    train_cmd = commands.add_parser("train", help="evaluate on the held-out year, save the model")
-    train_cmd.add_argument(
-        "--importance", action="store_true", help="also compute permutation importance (slower)"
-    )
+    train_cmd = commands.add_parser("train", help="score on the held-out period, save the model")
     train_cmd.set_defaults(handler=_train)
+
+    evaluate_cmd = commands.add_parser(
+        "evaluate", help="rolling-origin day-ahead backtest, written to reports/"
+    )
+    evaluate_cmd.add_argument(
+        "--start", type=date.fromisoformat, default=date(2024, 12, 1),
+        help="first forecast day (default 2024-12-01: two full winters)",
+    )  # fmt: skip
+    evaluate_cmd.add_argument("--end", type=date.fromisoformat, default=None, help="last day")
+    evaluate_cmd.add_argument(
+        "--every", type=int, default=7, help="retrain every N days (default 7, as in production)"
+    )
+    evaluate_cmd.add_argument(
+        "--output", type=Path, default=PROJECT_ROOT / "reports", help="report folder"
+    )
+    evaluate_cmd.set_defaults(handler=_evaluate)
 
     flow_cmd = commands.add_parser("flow", help="run the Prefect ingestion flow")
     flow_cmd.add_argument("--serve", action="store_true", help="serve it every hour")

@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from wattcast import storage, training
+from wattcast import modeling, storage
 from wattcast.config import MEASURES, Settings
 from wattcast.storage import add_calendar
 
@@ -33,8 +33,8 @@ def as_rows(frame: pd.DataFrame, source: str = "historical") -> pd.DataFrame:
 @pytest.fixture(autouse=True)
 def fast_model(monkeypatch: pytest.MonkeyPatch) -> None:
     """Tests check behaviour, not accuracy: a small, fast model is enough."""
-    monkeypatch.setitem(training.HYPERPARAMETERS, "max_iter", 40)
-    monkeypatch.setitem(training.HYPERPARAMETERS, "learning_rate", 0.3)
+    monkeypatch.setitem(modeling.HYPERPARAMETERS, "max_iter", 40)
+    monkeypatch.setitem(modeling.HYPERPARAMETERS, "learning_rate", 0.3)
 
 
 @pytest.fixture

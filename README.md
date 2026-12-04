@@ -11,30 +11,36 @@ eCO2mix open data: ingestion, storage, gradient-boosting model, HTTP API and das
 
 ## Results
 
-Measured on 2026-12-04 with `wattcast train`. Training: 2013-01-01 → 2025-07-31 (110,269 h).
-Test: 2025-08-01 → 2026-12-04 07:00 UTC (11,766 h never seen in training).
+WattCast issues one **day-ahead forecast** per day: at 12:00 (Paris time) on day D-1 it
+forecasts every hour of day D, using only data known at that time (up to the hour starting
+at 10:00, to allow for publication delay). Horizons therefore range from 14 to 38 hours.
 
-| Model | MAE (MW) | RMSE (MW) | MAPE |
+Rolling-origin backtest, run on 2026-12-04 with
+`wattcast evaluate --start 2024-12-01 --every 28`: 27 training runs, each model trained on
+all data up to two days before its first forecast, then used for 28 days. Test period:
+2024-12-01 → 2026-12-04 (17,599 hours, two full winters).
+
+| Forecast | MAE (MW) | RMSE (MW) | MAPE |
 |---|---|---|---|
-| Persistence, same hour yesterday | 276 | 384 | 5.91 % |
-| Persistence, same hour last week | 321 | 446 | 6.48 % |
-| Climatology (month × weekday × hour) | 366 | 471 | 7.82 % |
-| Mean of the two persistences | 240 | 322 | 4.97 % |
-| **Gradient boosting (22 features)** | **161** | **214** | **3.34 %** |
+| **WattCast (gradient boosting, 21 features)** | **179** | **242** | **3.65 %** |
+| Mean of the two persistences below | 310 | 405 | 6.48 % |
+| Persistence, same hour 7 days before | 339 | 465 | 6.82 % |
+| Climatology (month × weekday × hour) | 379 | 488 | 8.10 % |
+| Persistence, same hour 2 days before | 432 | 552 | 9.25 % |
 
-The model cuts the MAE of the best baseline by 33 %.
+- MAE 95 % interval (bootstrap over days): 170–188 MW.
+- Winter MAE 238 MW, summer 131 MW: the model has no weather data yet.
+- Daily peak level: MAE 191 MW; peak timing off by 2.6 h on average.
 
-**What "24 hours ahead" means here.** Each hour T is forecast from consumption known up to
-T − 24 h. This is a rolling 24-hour-ahead forecast, not a day-ahead forecast issued once the
-day before: issued at noon for the whole next day, inputs are at least 36 h old, and an audit
-run on 2026-12-01 measured a MAE of 203 MW (4.12 %) in that setting. The evaluation will move
-to the day-ahead setting.
+The baselines are the ones available at day-ahead issue time: "same hour yesterday" is
+unknown at noon for the afternoon and evening of D. They are weaker than the
+24-hour-ahead persistence used in earlier versions of this README, so the skill
+percentages of the two setups are not comparable.
 
 ## Known limitations
 
-- No weather data yet: the error is about twice as high in winter (MAE 220 MW in January
-  against 102 MW in August, same run).
-- A single test split, no rolling-origin backtest, no automatic retraining yet.
+- No weather data yet: the winter error is almost twice the summer error.
+- No automatic retraining in production yet.
 - The RTE forecast is not published per region in the open data, so there is no official
   benchmark for Grand Est.
 
@@ -46,7 +52,8 @@ Requires [uv](https://docs.astral.sh/uv/) and Python 3.12.
 uv sync --all-extras
 uv run wattcast ingest history    # one-off backfill, 2013 to end of month M-1 (~2 min)
 uv run wattcast ingest realtime   # latest months, safe to rerun at any time
-uv run wattcast train             # evaluate on the held-out period, save models/model.joblib
+uv run wattcast train             # score on the held-out period, save models/model.joblib
+uv run wattcast evaluate          # rolling-origin backtest, weekly retraining (~30 min)
 uv run uvicorn wattcast.api:app   # API on http://localhost:8000/docs
 ```
 
@@ -58,7 +65,7 @@ http://localhost:4200 (Prefect).
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /forecast` | Next 24 hours after the last observation, with `stale` and `data_age_hours` |
+| `GET /forecast?day=YYYY-MM-DD` | Day-ahead forecast of a local day (default: the latest issued), with actuals once known |
 | `GET /history?hours=168` | Most recent observed hours |
 | `GET /health` | 200 when the model is loaded and data is fresh (≤ 6 h), 503 otherwise |
 
