@@ -17,6 +17,7 @@ import pandas as pd
 from wattcast import (
     archive,
     backtest,
+    cycle,
     ingest,
     intervals,
     monitoring,
@@ -82,6 +83,16 @@ def _issue(args: argparse.Namespace) -> None:
     except archive.IssueError as error:
         raise SystemExit(str(error)) from error
     _print(asdict(result))
+
+
+def _cycle(args: argparse.Namespace) -> None:
+    try:
+        result = cycle.run(get_settings())
+    except cycle.CycleLocked as error:
+        raise SystemExit(str(error)) from error
+    _print(result)
+    if result["failed"]:
+        raise SystemExit(f"Failed steps: {', '.join(result['failed'])}")
 
 
 def _backfill(args: argparse.Namespace) -> None:
@@ -183,6 +194,11 @@ def build_parser() -> argparse.ArgumentParser:
         "issue", help="issue and archive the latest day-ahead forecast (after 12:00 Paris)"
     )
     issue_cmd.set_defaults(handler=_issue)
+
+    cycle_cmd = commands.add_parser(
+        "cycle", help="scheduled run: ingest, weather, retrain, issue and monitor when due"
+    )
+    cycle_cmd.set_defaults(handler=_cycle)
 
     backfill_cmd = commands.add_parser(
         "backfill", help="archive the days of a backtest (history before the service started)"

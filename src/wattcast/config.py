@@ -48,6 +48,9 @@ class Settings:
             "WATTCAST_ARTIFACTS_URI", str(PROJECT_ROOT / "artifacts")
         )
     )
+    # Production (Cloud Run has no persistent disk): download the database and the weather
+    # from the artifact store before working, upload them after (see datasync).
+    sync_data: bool = field(default_factory=lambda: os.environ.get("WATTCAST_SYNC_DATA") == "1")
     # Data older than this (hours since the last complete hour) is considered stale.
     max_data_age_hours: float = field(
         default_factory=lambda: _env_float("WATTCAST_MAX_DATA_AGE_HOURS", 6.0)

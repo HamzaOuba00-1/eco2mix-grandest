@@ -6,6 +6,7 @@ The same code runs on a laptop (WATTCAST_ARTIFACTS_URI=artifacts) and in product
 
 from __future__ import annotations
 
+import contextlib
 import json
 from pathlib import Path
 from typing import Any, Protocol
@@ -19,6 +20,10 @@ class ArtifactStore(Protocol):
         ...
 
     def exists(self, key: str) -> bool: ...
+
+    def delete(self, key: str) -> None:
+        """Remove `key` if it exists."""
+        ...
 
     def list(self, prefix: str) -> list[str]:
         """Keys under `prefix`, sorted."""
@@ -52,6 +57,9 @@ class LocalStore:
 
     def exists(self, key: str) -> bool:
         return self._path(key).exists()
+
+    def delete(self, key: str) -> None:
+        self._path(key).unlink(missing_ok=True)
 
     def list(self, prefix: str) -> list[str]:
         base = self._path(prefix)
@@ -91,6 +99,12 @@ class GcsStore:  # pragma: no cover - needs a bucket; exercised in deployment
 
     def exists(self, key: str) -> bool:
         return bool(self.bucket.blob(self._name(key)).exists())
+
+    def delete(self, key: str) -> None:
+        from google.api_core.exceptions import NotFound
+
+        with contextlib.suppress(NotFound):
+            self.bucket.blob(self._name(key)).delete()  # deletes are free operations in GCS
 
     def list(self, prefix: str) -> list[str]:
         start = len(self.prefix) + 1 if self.prefix else 0

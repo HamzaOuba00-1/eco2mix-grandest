@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import wattcast
-from wattcast import archive, registry, storage
+from wattcast import archive, datasync, registry, storage
 from wattcast.artifacts import open_store, read_json
 from wattcast.config import get_settings
 from wattcast.forecasting import forecast_day, latest_target_day
@@ -27,6 +27,8 @@ from wattcast.weather import WeatherStore
 
 STATE: dict[str, Any] = {}
 WEB_DIR = Path(__file__).parent / "web"
+DATA: dict[str, Any] = {}
+DATA_CHECK_SECONDS = 300  # new data from the hourly job is picked up within 5 minutes
 CHAMPION_CHECK_SECONDS = 300  # a promotion or rollback is picked up within 5 minutes
 
 
@@ -87,10 +89,12 @@ def champion_bundle() -> dict[str, Any]:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Load the champion model at startup: no model, no service."""
+    """Load the champion model (and the data, in production) at startup: no model, no service."""
+    refresh_data()
     champion_bundle()
     yield
     STATE.clear()
+    DATA.clear()
 
 
 app = FastAPI(
@@ -104,7 +108,24 @@ app = FastAPI(
 )
 
 
+def refresh_data() -> None:
+    """With WATTCAST_SYNC_DATA=1, download the data again when the scheduled job updated it."""
+    settings = get_settings()
+    if not settings.sync_data:
+        return
+    now = pd.Timestamp.now(tz="UTC")
+    checked = DATA.get("checked_at")
+    if checked is not None and (now - checked).total_seconds() < DATA_CHECK_SECONDS:
+        return
+    store = open_store(settings.artifacts_uri)
+    remote = datasync.remote_version(store)
+    if remote is not None and remote != DATA.get("version"):
+        DATA["version"] = datasync.pull(settings, store)
+    DATA["checked_at"] = now
+
+
 def load_series() -> pd.DataFrame:
+    refresh_data()
     with storage.connect(get_settings().database_file, read_only=True) as con:
         return storage.load_series(con)
 
