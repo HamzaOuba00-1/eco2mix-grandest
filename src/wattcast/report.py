@@ -59,6 +59,7 @@ def conditions(
         "retrain_every_days": every_days,
         "origins": int(predictions["origin"].nunique()),
         "issue_rule": "D-1 12:00 Europe/Paris, data known up to the hour starting 10:00",
+        "weather_mode": weather,
         "weather": WEATHER[weather],
         "hyperparameters": HYPERPARAMETERS,
     }
@@ -121,9 +122,14 @@ def to_markdown(summary: dict[str, Any], meta: dict[str, Any]) -> str:
 def write(
     summary: dict[str, Any], meta: dict[str, Any], predictions: pd.DataFrame, folder: Path
 ) -> Path:
-    """Write <folder>/backtest-<date>.{json,md,parquet}; returns the Markdown path."""
+    """Write <folder>/backtest-<date>-weather-<mode>.{json,md,parquet}; returns the .md path.
+
+    The weather mode is part of the name, so runs of the same day with and without weather
+    never overwrite each other.
+    """
     folder.mkdir(parents=True, exist_ok=True)
-    stem = folder / f"backtest-{meta['run_at_utc'][:10]}"
+    mode = meta.get("weather_mode", "none")
+    stem = folder / f"backtest-{meta['run_at_utc'][:10]}-weather-{mode}"
     payload = {"conditions": meta, "summary": summary}
     stem.with_suffix(".json").write_text(json.dumps(payload, indent=2, default=str), "utf-8")
     predictions.to_parquet(stem.with_suffix(".parquet"))

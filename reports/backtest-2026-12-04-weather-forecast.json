@@ -1,0 +1,130 @@
+{
+  "conditions": {
+    "run_at_utc": "2026-12-04T11:01:33+00:00",
+    "command": "wattcast evaluate --start 2024-12-01 --every 7 --weather forecast",
+    "git_revision": "631fa34-dirty",
+    "wattcast_version": "0.1.0",
+    "test_first_hour_utc": "2024-11-30T23:00:00+00:00",
+    "test_last_hour_utc": "2026-12-04T07:00:00+00:00",
+    "test_hours": 17599,
+    "retrain_every_days": 7,
+    "origins": 105,
+    "issue_rule": "D-1 12:00 Europe/Paris, data known up to the hour starting 10:00",
+    "weather": "Open-Meteo ECMWF IFS forecasts known at issue time (observed ERA5 to train)",
+    "hyperparameters": {
+      "max_iter": 500,
+      "learning_rate": 0.05,
+      "max_leaf_nodes": 63,
+      "min_samples_leaf": 40,
+      "l2_regularization": 1.0,
+      "early_stopping": false,
+      "random_state": 42
+    }
+  },
+  "summary": {
+    "overall": {
+      "model": {
+        "mae_mw": 147.43849363858317,
+        "rmse_mw": 197.65491405231546,
+        "mape_pct": 3.0333253439201266,
+        "hours": 17599.0
+      },
+      "persistence_d2": {
+        "mae_mw": 431.55404330283574,
+        "rmse_mw": 552.0381109004294,
+        "mape_pct": 9.253059713146497,
+        "hours": 17597.0
+      },
+      "persistence_d7": {
+        "mae_mw": 338.50181849178836,
+        "rmse_mw": 464.9380506402048,
+        "mape_pct": 6.824169289512271,
+        "hours": 17597.0
+      },
+      "mean_d2_d7": {
+        "mae_mw": 310.1346050014209,
+        "rmse_mw": 405.2592334778928,
+        "mape_pct": 6.482853285444847,
+        "hours": 17595.0
+      },
+      "climatology": {
+        "mae_mw": 375.9792924735309,
+        "rmse_mw": 484.9511317391156,
+        "mape_pct": 8.03647989914882,
+        "hours": 17599.0
+      }
+    },
+    "best_baseline": "mean_d2_d7",
+    "skill_vs_best_baseline_pct": 52.45983799908183,
+    "mae_ci95_mw": [
+      141.5020002545956,
+      154.27207482856258
+    ],
+    "mae_difference_vs_best_baseline_ci95_mw": [
+      -177.67572545764452,
+      -147.18130934554088
+    ],
+    "mae_by_season_mw": {
+      "model": {
+        "autumn": 145.6,
+        "spring": 134.8,
+        "summer": 114.1,
+        "winter": 195.4
+      },
+      "mean_d2_d7": {
+        "autumn": 306.6,
+        "spring": 312.3,
+        "summer": 236.9,
+        "winter": 385.0
+      }
+    },
+    "mae_by_local_hour_mw": {
+      "0": 112.7,
+      "1": 106.7,
+      "2": 113.2,
+      "3": 115.1,
+      "4": 120.3,
+      "5": 121.5,
+      "6": 131.5,
+      "7": 143.4,
+      "8": 144.2,
+      "9": 147.1,
+      "10": 153.2,
+      "11": 173.3,
+      "12": 168.6,
+      "13": 168.3,
+      "14": 166.4,
+      "15": 172.5,
+      "16": 173.9,
+      "17": 165.0,
+      "18": 176.2,
+      "19": 177.8,
+      "20": 152.1,
+      "21": 149.4,
+      "22": 142.9,
+      "23": 143.6
+    },
+    "mae_by_horizon_mw": {
+      "(0, 18]": 113.6,
+      "(18, 24]": 140.1,
+      "(24, 30]": 170.5,
+      "(30, 40]": 158.1
+    },
+    "mae_top5pct_load_hours_mw": {
+      "model": 206.5404035530458,
+      "mean_d2_d7": 525.5519886363636
+    },
+    "daily_peak": {
+      "model": {
+        "peak_level_mae_mw": 158.04454522016673,
+        "peak_timing_mae_hours": 2.7257844474761255,
+        "days": 733.0
+      },
+      "mean_d2_d7": {
+        "peak_level_mae_mw": 326.21606412005457,
+        "peak_timing_mae_hours": 2.7980900409276943,
+        "days": 733.0
+      }
+    }
+  }
+}

@@ -39,7 +39,7 @@ def test_evaluate_writes_a_dated_report(
     payload = json.loads(next(output.glob("backtest-*.json")).read_text(encoding="utf-8"))
     assert set(payload["summary"]["overall"]) == ALL_FORECASTS
     assert payload["conditions"]["command"].startswith("wattcast evaluate --start 2025-03-01")
-    assert next(output.glob("backtest-*.parquet")).exists()
+    assert next(output.glob("backtest-*-weather-none.parquet")).exists()
     assert "Report written to" in capsys.readouterr().out
 
 

@@ -15,24 +15,36 @@ WattCast issues one **day-ahead forecast** per day: at 12:00 (Paris time) on day
 forecasts every hour of day D, using only data known at that time (up to the hour starting
 at 10:00, to allow for publication delay). Horizons therefore range from 14 to 38 hours.
 
-Rolling-origin backtest, run on 2026-12-04 with `wattcast evaluate` (code of commit
-`83063ec`; full report in [`reports/backtest-2026-12-04.md`](reports/backtest-2026-12-04.md)).
-The model is retrained every 7 days, as planned in production: 105 training runs, each on all
-data up to two days before its first forecast. Test period: 2024-12-01 → 2026-12-04
-(17,599 hours, two full winters).
+Rolling-origin backtests, run on 2026-12-04 with `wattcast evaluate`. The model is retrained
+every 7 days, as planned in production: 105 training runs, each on all data up to two days
+before its first forecast. Test period: 2024-12-01 → 2026-12-04 (17,599 hours, two full
+winters). Full reports: [with weather](reports/backtest-2026-12-04-weather-forecast.md)
+(code of commit `82936c5`), [without weather](reports/backtest-2026-12-04-weather-none.md)
+(code of commit `83063ec`).
 
 | Forecast | MAE (MW) | RMSE (MW) | MAPE |
 |---|---|---|---|
-| **WattCast (gradient boosting, 21 features)** | **177** | **238** | **3.61 %** |
+| **WattCast with weather forecasts (28 features)** | **147** | **198** | **3.03 %** |
+| WattCast without weather (21 features) | 177 | 238 | 3.61 % |
 | Mean of the two persistences below | 310 | 405 | 6.48 % |
 | Persistence, same hour 7 days before | 339 | 465 | 6.82 % |
 | Climatology (month × weekday × hour) | 376 | 485 | 8.04 % |
 | Persistence, same hour 2 days before | 432 | 552 | 9.25 % |
 
-- MAE 95 % interval (bootstrap over days): 169–185 MW.
-- Winter MAE 237 MW, summer 132 MW: the model has no weather data yet.
-- Hours with the 5 % highest load: MAE 240 MW. Daily peak level: MAE 190 MW; peak timing
-  off by 2.6 h on average.
+- MAE 95 % interval (bootstrap over days), with weather: 142–154 MW.
+- MAE by season with weather: winter 195 MW, spring 135, summer 114, autumn 146
+  (without weather: 237, 168, 132, 171).
+- Hours with the 5 % highest load: MAE 207 MW. Daily peak level: MAE 158 MW; peak timing
+  off by 2.7 h on average.
+
+The weather inputs are the forecasts that were available at issue time: archived ECMWF IFS
+forecasts from [Open-Meteo](https://open-meteo.com/), averaged over the five largest cities of
+the region. A forecast made 24 hours before the target hour is used only if its run was
+published by noon on D-1, otherwise the one made 48 hours before. Models are trained on
+observed weather (ERA5 reanalysis), counted as available only 6 days after the fact. On the
+test period the temperature forecast is off by 1.0 °C on average (bias −0.3 °C). With
+observed instead of forecast weather, a reference that cannot be reached in operation, the
+MAE would be 134 MW (control run retrained every 28 days, same day).
 
 The baselines are the ones available at day-ahead issue time: "same hour yesterday" is
 unknown at noon for the afternoon and evening of D. They are weaker than the
@@ -41,7 +53,9 @@ percentages of the two setups are not comparable.
 
 ## Known limitations
 
-- No weather data yet: the winter error is almost twice the summer error.
+- Winter remains the hardest season (MAE 195 MW against 114 MW in summer).
+- Archived weather forecasts exist only from February 2024, so models learn the weather
+  effect from observed weather and are tested on forecasts.
 - No automatic retraining in production yet.
 - The RTE forecast is not published per region in the open data, so there is no official
   benchmark for Grand Est.
