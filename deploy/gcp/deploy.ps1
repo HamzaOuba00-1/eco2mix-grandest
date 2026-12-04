@@ -123,7 +123,7 @@ if ($Step -contains "Seed") {
         throw "gs://$Bucket already has a champion: refusing to overwrite production artifacts"
     }
     Invoke-Native $Gcloud (@("storage", "rsync", (Join-Path $Root "artifacts"), "gs://$Bucket",
-        "--recursive", "--exclude=^locks/") + $Common)
+        "--recursive", "--exclude=^locks[/\\]") + $Common)
     $files = @{
         "data/wattcast.duckdb"           = "data\wattcast.duckdb"
         "data/weather/observed.parquet"  = "data\weather\observed.parquet"
