@@ -13,7 +13,7 @@ import pandas as pd
 import sklearn
 
 import wattcast
-from wattcast import backtest, storage
+from wattcast import backtest, intervals, storage
 from wattcast.config import Settings
 from wattcast.evaluation import summarize
 from wattcast.features import ISSUE_HOUR_LOCAL, PUBLICATION_DELAY_HOURS, build_features
@@ -67,6 +67,8 @@ def train(settings: Settings) -> TrainingReport:
         mode="none" if weather is None else "forecast",
     )  # fmt: skip
     summary = summarize(holdout)
+    # Interval bounds from the latest held-out errors (until the forecast archive takes over).
+    _, calibration = intervals.add_intervals(holdout)
     model, names = fit_final(y, weather)
     weather_source = None if weather is None else FORECAST_MODEL
 
@@ -74,6 +76,7 @@ def train(settings: Settings) -> TrainingReport:
         "model": model,
         "features": names,
         "weather": weather_source,
+        "calibration": calibration,
         "kind": "day-ahead",
         "issue_hour_local": ISSUE_HOUR_LOCAL,
         "publication_delay_hours": PUBLICATION_DELAY_HOURS,

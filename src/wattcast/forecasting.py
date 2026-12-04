@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from wattcast import intervals
 from wattcast.config import LOCAL_TZ
 from wattcast.features import (
     ISSUE_HOUR_LOCAL,
@@ -28,6 +29,7 @@ class DayAheadForecast:
     last_observation: pd.Timestamp  # start of the last hour actually available, UTC
     values: pd.Series  # forecast MW, indexed by UTC hour
     missing_weather_hours: int = 0  # hours without a weather forecast (model with weather only)
+    bounds: pd.DataFrame | None = None  # lower_80, upper_80, lower_95, upper_95 (MW)
 
     @property
     def complete_inputs(self) -> bool:
@@ -65,6 +67,12 @@ def forecast_day(
         features = features.join(weather_features(forecast))
     features = features[bundle["features"]]
     values = pd.Series(bundle["model"].predict(features), index=targets, name="forecast_mw")
+    calibration = bundle.get("calibration")
+    bounds = (
+        None
+        if calibration is None
+        else intervals.apply(values, features["horizon_hours"], calibration)
+    )
     return DayAheadForecast(
         target_day=day,
         issued_at=issued,
@@ -72,4 +80,5 @@ def forecast_day(
         last_observation=pd.Timestamp(known.dropna().index.max()),
         values=values,
         missing_weather_hours=missing,
+        bounds=bounds,
     )

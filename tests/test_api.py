@@ -85,3 +85,9 @@ def test_missing_model_prevents_startup(settings: Settings) -> None:
     fill_database(settings, hourly_frame("2026-01-01", 48))
     with pytest.raises(RuntimeError, match="wattcast train"), TestClient(app):
         pass
+
+
+def test_forecast_points_carry_nested_intervals(fresh: TestClient) -> None:
+    for point in fresh.get("/forecast").json()["points"]:
+        assert point["lower_95_mw"] <= point["lower_80_mw"] <= point["forecast_mw"]
+        assert point["forecast_mw"] <= point["upper_80_mw"] <= point["upper_95_mw"]

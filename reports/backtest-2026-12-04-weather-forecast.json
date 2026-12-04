@@ -19,7 +19,9 @@
       "l2_regularization": 1.0,
       "early_stopping": false,
       "random_state": 42
-    }
+    },
+    "rescored_at_utc": "2026-12-04T11:12:03+00:00",
+    "rescore_revision": "b527b72-dirty"
   },
   "summary": {
     "overall": {
@@ -124,6 +126,42 @@
         "peak_level_mae_mw": 326.21606412005457,
         "peak_timing_mae_hours": 2.7980900409276943,
         "days": 733.0
+      }
+    },
+    "intervals": {
+      "first_hour_utc": "2025-02-15T23:00:00+00:00",
+      "hours": 15751,
+      "0.8": {
+        "coverage_pct": 79.2,
+        "mean_width_mw": 429.5,
+        "coverage_by_season_pct": {
+          "autumn": 76.9,
+          "spring": 78.9,
+          "summer": 80.0,
+          "winter": 82.2
+        },
+        "coverage_by_horizon_pct": {
+          "(0, 18]": 79.9,
+          "(18, 24]": 79.5,
+          "(24, 30]": 78.9,
+          "(30, 40]": 78.7
+        }
+      },
+      "0.95": {
+        "coverage_pct": 94.6,
+        "mean_width_mw": 704.8,
+        "coverage_by_season_pct": {
+          "autumn": 93.8,
+          "spring": 94.2,
+          "summer": 95.0,
+          "winter": 96.4
+        },
+        "coverage_by_horizon_pct": {
+          "(0, 18]": 95.2,
+          "(18, 24]": 94.8,
+          "(24, 30]": 94.9,
+          "(30, 40]": 93.8
+        }
       }
     }
   }

@@ -12,7 +12,9 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from wattcast import backtest, ingest, report, storage, training, weather
+import pandas as pd
+
+from wattcast import backtest, ingest, intervals, report, storage, training, weather
 from wattcast.config import PROJECT_ROOT, get_settings
 from wattcast.evaluation import summarize
 
@@ -54,7 +56,9 @@ def _evaluate(args: argparse.Namespace) -> None:
         if store is None:
             raise SystemExit("No weather data: run `wattcast ingest weather` first")
     predictions = backtest.run(y, args.start, args.end, args.every, store, args.weather)
+    predictions, _ = intervals.add_intervals(predictions)
     summary = summarize(predictions)
+    summary["intervals"] = intervals.coverage(predictions)
     command = f"wattcast evaluate --start {args.start} --every {args.every}"
     if args.end:
         command += f" --end {args.end}"
@@ -63,6 +67,29 @@ def _evaluate(args: argparse.Namespace) -> None:
     path = report.write(summary, meta, predictions, args.output)
     print(path.read_text(encoding="utf-8"))
     print(f"Report written to {path}")
+
+
+def _rescore(args: argparse.Namespace) -> None:
+    """Recompute a report from its saved predictions (adds the prediction intervals)."""
+    stem = args.report.with_suffix("")
+    payload = json.loads(stem.with_suffix(".json").read_text(encoding="utf-8"))
+    predictions = pd.read_parquet(stem.with_suffix(".parquet"))
+    predictions, _ = intervals.add_intervals(
+        predictions[
+            predictions.columns.drop(
+                [c for c in predictions.columns if c.startswith(("lower_", "upper_"))]
+            )
+        ]
+    )
+    summary = summarize(predictions)
+    summary["intervals"] = intervals.coverage(predictions)
+    meta = payload["conditions"] | {
+        "rescored_at_utc": pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds"),
+        "rescore_revision": report.git_revision(),
+    }
+    path = report.write_stem(stem, summary, meta, predictions)
+    print(path.read_text(encoding="utf-8"))
+    print(f"Report updated: {path}")
 
 
 def _flow(args: argparse.Namespace) -> None:
@@ -112,6 +139,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--output", type=Path, default=PROJECT_ROOT / "reports", help="report folder"
     )
     evaluate_cmd.set_defaults(handler=_evaluate)
+
+    rescore_cmd = commands.add_parser(
+        "rescore", help="recompute a backtest report from its saved predictions, no retraining"
+    )
+    rescore_cmd.add_argument("report", type=Path, help="reports/backtest-<...>.md or .json")
+    rescore_cmd.set_defaults(handler=_rescore)
 
     flow_cmd = commands.add_parser("flow", help="run the Prefect ingestion flow")
     flow_cmd.add_argument("--serve", action="store_true", help="serve it every hour")

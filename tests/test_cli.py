@@ -47,3 +47,20 @@ def test_evaluate_with_weather_requires_weather_data(settings: Settings) -> None
     fill_database(settings, hourly_frame("2025-01-01", 24 * 40))
     with pytest.raises(SystemExit, match="wattcast ingest weather"):
         main(["evaluate", "--start", "2025-02-01", "--weather", "forecast"])
+
+
+def test_rescore_rewrites_a_report_from_its_predictions(
+    settings: Settings, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fill_database(settings, hourly_frame("2025-01-01", 24 * 100))
+    output = tmp_path / "reports"
+    main(["evaluate", "--start", "2025-03-01", "--every", "14", "--output", str(output)])
+    markdown = next(output.glob("backtest-*.md"))
+    before = json.loads(markdown.with_suffix(".json").read_text(encoding="utf-8"))
+
+    assert main(["rescore", str(markdown)]) == 0
+    after = json.loads(markdown.with_suffix(".json").read_text(encoding="utf-8"))
+    assert after["conditions"]["run_at_utc"] == before["conditions"]["run_at_utc"]
+    assert "rescored_at_utc" in after["conditions"]
+    assert after["summary"]["overall"] == before["summary"]["overall"]
+    assert "Intervals added on" in markdown.read_text(encoding="utf-8")

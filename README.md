@@ -46,6 +46,24 @@ test period the temperature forecast is off by 1.0 °C on average (bias −0.3 �
 observed instead of forecast weather, a reference that cannot be reached in operation, the
 MAE would be 134 MW (control run retrained every 28 days, same day).
 
+### Prediction intervals
+
+Each hourly forecast comes with 80 % and 95 % intervals, from adaptive split conformal
+prediction: the relative errors of the forecasts of the previous 84 days whose actuals were
+known at issue time, taken per horizon group, with a nominal level corrected week after week
+when the observed coverage drifts (Adaptive Conformal Inference, Gibbs and Candès, 2021).
+Measured on the weekly backtest with weather above, from 2025-02-16 (15,751 hours; the first
+weeks lack 70 days of known errors):
+
+| Nominal | Coverage | Mean width | Lowest season |
+|---|---|---|---|
+| 80 % | 79.2 % | 430 MW | autumn, 76.9 % |
+| 95 % | 94.6 % | 705 MW | autumn, 93.8 % |
+
+The method (relative errors, four horizon groups, 84 days, adaptation rate 0.05) was chosen
+among about ten variants scored on this same backtest, so these coverages are slightly
+optimistic.
+
 The baselines are the ones available at day-ahead issue time: "same hour yesterday" is
 unknown at noon for the afternoon and evening of D. They are weaker than the
 24-hour-ahead persistence used in earlier versions of this README, so the skill
@@ -82,7 +100,7 @@ http://localhost:4200 (Prefect).
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /forecast?day=YYYY-MM-DD` | Day-ahead forecast of a local day (default: the latest issued), with actuals once known |
+| `GET /forecast?day=YYYY-MM-DD` | Day-ahead forecast of a local day (default: the latest issued), with 80 % and 95 % intervals, and actuals once known |
 | `GET /history?hours=168` | Most recent observed hours |
 | `GET /health` | 200 when the model is loaded and data is fresh (≤ 6 h), 503 otherwise |
 

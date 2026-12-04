@@ -11,6 +11,7 @@ import pandas as pd
 
 import wattcast
 from wattcast.config import PROJECT_ROOT
+from wattcast.intervals import LEVELS, MIN_CALIBRATION_DAYS
 from wattcast.modeling import HYPERPARAMETERS
 
 LABELS = {
@@ -71,7 +72,13 @@ def to_markdown(summary: dict[str, Any], meta: dict[str, Any]) -> str:
         "# WattCast day-ahead backtest",
         "",
         f"Run {meta['run_at_utc']} UTC, revision `{meta['git_revision']}`, "
-        f"command `{meta['command']}`.",
+        f"command `{meta['command']}`."
+        + (
+            f" Intervals added on {meta['rescored_at_utc']} UTC (revision "
+            f"`{meta['rescore_revision']}`) from the saved predictions, without retraining."
+            if "rescored_at_utc" in meta
+            else ""
+        ),
         "",
         f"Test period: {meta['test_first_hour_utc']} to {meta['test_last_hour_utc']} "
         f"({meta['test_hours']:,} hours). Retrained every {meta['retrain_every_days']} days "
@@ -116,7 +123,40 @@ def to_markdown(summary: dict[str, Any], meta: dict[str, Any]) -> str:
         + ".",
         "",
     ]
+    if "intervals" in summary:
+        lines += interval_lines(summary["intervals"])
     return "\n".join(lines)
+
+
+def interval_lines(result: dict[str, Any]) -> list[str]:
+    lines = [
+        "## Prediction intervals",
+        "",
+        f"Adaptive split conformal intervals, scored from {result['first_hour_utc']} "
+        f"({result['hours']:,} hours; earlier forecasts lack {MIN_CALIBRATION_DAYS} days of "
+        "known errors to calibrate on).",
+        "",
+        "| Nominal | Coverage | Mean width (MW) | Winter | Summer |",
+        "|---|---|---|---|---|",
+    ]
+    for level in LEVELS:
+        r = result[str(level)]
+        season = r["coverage_by_season_pct"]
+        lines.append(
+            f"| {level * 100:.0f} % | {r['coverage_pct']:.1f} % | {r['mean_width_mw']:.0f} | "
+            f"{season.get('winter', float('nan')):.1f} % | "
+            f"{season.get('summer', float('nan')):.1f} % |"
+        )
+    lines.append("")
+    for level in LEVELS:
+        by_horizon = result[str(level)]["coverage_by_horizon_pct"]
+        lines.append(
+            f"- {level * 100:.0f} % coverage by horizon: "
+            + ", ".join(f"{k}: {v:.1f} %" for k, v in by_horizon.items())
+            + "."
+        )
+    lines.append("")
+    return lines
 
 
 def write(
@@ -129,7 +169,15 @@ def write(
     """
     folder.mkdir(parents=True, exist_ok=True)
     mode = meta.get("weather_mode", "none")
-    stem = folder / f"backtest-{meta['run_at_utc'][:10]}-weather-{mode}"
+    return write_stem(
+        folder / f"backtest-{meta['run_at_utc'][:10]}-weather-{mode}", summary, meta, predictions
+    )
+
+
+def write_stem(
+    stem: Path, summary: dict[str, Any], meta: dict[str, Any], predictions: pd.DataFrame
+) -> Path:
+    """Write <stem>.{json,md,parquet}; returns the .md path."""
     payload = {"conditions": meta, "summary": summary}
     stem.with_suffix(".json").write_text(json.dumps(payload, indent=2, default=str), "utf-8")
     predictions.to_parquet(stem.with_suffix(".parquet"))

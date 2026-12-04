@@ -33,6 +33,10 @@ class Point(BaseModel):
 class ForecastPoint(BaseModel):
     timestamp: datetime = Field(description="Start of the hour, UTC")
     forecast_mw: float
+    lower_80_mw: float | None = Field(None, description="80 % prediction interval, low bound")
+    upper_80_mw: float | None = Field(None, description="80 % prediction interval, high bound")
+    lower_95_mw: float | None = Field(None, description="95 % prediction interval, low bound")
+    upper_95_mw: float | None = Field(None, description="95 % prediction interval, high bound")
     actual_mw: float | None = Field(description="Observed value, once available")
 
 
@@ -111,6 +115,14 @@ def health() -> Any:
     return JSONResponse(body.model_dump(mode="json"), status_code=200 if healthy else 503)
 
 
+def interval_fields(bounds: pd.DataFrame | None, ts: pd.Timestamp) -> dict[str, float]:
+    """lower_80_mw ... upper_95_mw of one hour, or nothing when the model has no calibration."""
+    if bounds is None:
+        return {}
+    row = bounds.loc[ts].to_numpy(dtype=float)
+    return {f"{name}_mw": round(float(v), 1) for name, v in zip(bounds.columns, row, strict=True)}
+
+
 @app.get("/forecast", response_model=Forecast)
 def forecast(
     day: Annotated[
@@ -141,6 +153,7 @@ def forecast(
                 timestamp=ts.to_pydatetime(),
                 forecast_mw=round(float(value), 1),
                 actual_mw=None if pd.isna(real) else float(real),
+                **interval_fields(result.bounds, ts),
             )
             for ts, value, real in zip(
                 pd.DatetimeIndex(result.values.index),
