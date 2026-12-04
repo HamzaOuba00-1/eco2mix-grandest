@@ -12,6 +12,7 @@ coverage.xml
 # Data and models live outside the repository (rebuilt with the wattcast CLI)
 data/
 models/
+artifacts/
 *.duckdb
 *.joblib
 

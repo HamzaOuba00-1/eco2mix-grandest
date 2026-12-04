@@ -58,7 +58,7 @@ def test_forecast_with_missing_inputs_is_flagged(stale: TestClient) -> None:
 def test_latest_forecast_covers_a_local_day(fresh: TestClient) -> None:
     body = fresh.get("/forecast").json()
     assert body["complete_inputs"] is True
-    assert body["model_trained_at"]
+    assert body["model_version"] and body["source"] == "recomputed"
     first = pd.Timestamp(body["points"][0]["timestamp"]).tz_convert("Europe/Paris")
     assert first.hour == 0 and str(first.date()) == body["target_day"]
     issued = pd.Timestamp(body["issued_at"]).tz_convert("Europe/Paris")

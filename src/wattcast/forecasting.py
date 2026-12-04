@@ -30,6 +30,7 @@ class DayAheadForecast:
     values: pd.Series  # forecast MW, indexed by UTC hour
     missing_weather_hours: int = 0  # hours without a weather forecast (model with weather only)
     bounds: pd.DataFrame | None = None  # lower_80, upper_80, lower_95, upper_95 (MW)
+    weather_inputs: pd.DataFrame | None = None  # weather forecast used, per hour
 
     @property
     def complete_inputs(self) -> bool:
@@ -58,6 +59,7 @@ def forecast_day(
     known = y.loc[:cutoff]
     features = build_features(known, targets)
     missing = 0
+    forecast: pd.DataFrame | None = None
     if bundle.get("weather"):
         if weather is None:
             forecast = pd.DataFrame(np.nan, index=targets, columns=list(VARIABLES))
@@ -81,4 +83,5 @@ def forecast_day(
         values=values,
         missing_weather_hours=missing,
         bounds=bounds,
+        weather_inputs=forecast,
     )

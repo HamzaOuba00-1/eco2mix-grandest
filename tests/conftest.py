@@ -2,12 +2,14 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from wattcast import modeling, storage
+from wattcast import modeling, registry, storage
+from wattcast.artifacts import open_store
 from wattcast.config import MEASURES, Settings
 from wattcast.storage import add_calendar
 
@@ -35,13 +37,23 @@ def fast_model(monkeypatch: pytest.MonkeyPatch) -> None:
     """Tests check behaviour, not accuracy: a small, fast model is enough."""
     monkeypatch.setitem(modeling.HYPERPARAMETERS, "max_iter", 40)
     monkeypatch.setitem(modeling.HYPERPARAMETERS, "learning_rate", 0.3)
+    # The synthetic series is almost periodic: persistence is hard to beat by the production
+    # margin. Guardrails are tested on their own in test_registry.py.
+    monkeypatch.setattr(registry, "MIN_SKILL_VS_BASELINE", -1.0)  # i.e. disabled
 
 
 @pytest.fixture
 def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Settings]:
     monkeypatch.setenv("WATTCAST_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.setenv("WATTCAST_MODELS_DIR", str(tmp_path / "models"))
+    monkeypatch.setenv("WATTCAST_ARTIFACTS_URI", str(tmp_path / "artifacts"))
     yield Settings()
+
+
+def champion_bundle(settings: Settings) -> dict[str, Any]:
+    store = open_store(settings.artifacts_uri)
+    pointer = registry.champion(store)
+    assert pointer is not None
+    return registry.load(store, pointer["version"])
 
 
 def fill_database(settings: Settings, frame: pd.DataFrame) -> None:

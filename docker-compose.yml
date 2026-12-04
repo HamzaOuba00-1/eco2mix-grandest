@@ -1,6 +1,6 @@
 # Local stack: API, dashboard, Prefect server and the hourly ingestion flow.
 # Prepare data and model first: uv run wattcast ingest history && uv run wattcast ingest realtime
-# && uv run wattcast train
+# && uv run wattcast ingest weather && uv run wattcast train
 services:
   api:
     build: .
@@ -8,7 +8,7 @@ services:
       - "8000:8000"
     volumes:
       - ./data:/app/data
-      - ./models:/app/models
+      - ./artifacts:/app/artifacts
     healthcheck:
       # /health returns 503 when the data is stale: the container then shows "unhealthy".
       test: ["CMD", "python", "-c",

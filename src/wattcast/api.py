@@ -10,19 +10,21 @@ from contextlib import asynccontextmanager
 from datetime import date, datetime
 from typing import Annotated, Any
 
-import joblib
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 import wattcast
-from wattcast import storage
+from wattcast import archive, registry, storage
+from wattcast.artifacts import open_store, read_json
 from wattcast.config import get_settings
 from wattcast.forecasting import forecast_day, latest_target_day
+from wattcast.monitoring import MONITORING
 from wattcast.weather import WeatherStore
 
 STATE: dict[str, Any] = {}
+CHAMPION_CHECK_SECONDS = 300  # a promotion or rollback is picked up within 5 minutes
 
 
 class Point(BaseModel):
@@ -45,7 +47,11 @@ class Forecast(BaseModel):
     issued_at: datetime = Field(description="Issue time: 12:00 Europe/Paris the day before, UTC")
     data_cutoff: datetime = Field(description="Start of the newest hour the forecast may use")
     complete_inputs: bool = Field(description="False if data was missing at issue time")
-    model_trained_at: str | None
+    model_version: str
+    source: str = Field(
+        description="'archive': as issued that day; 'recomputed': computed now with the "
+        "current champion and the data known at issue time (day not in the archive)"
+    )
     points: list[ForecastPoint]
 
 
@@ -58,13 +64,26 @@ class Health(BaseModel):
     hours_in_database: int
 
 
+def champion_bundle() -> dict[str, Any]:
+    """The champion model, reloaded when the champion pointer changes."""
+    now = pd.Timestamp.now(tz="UTC")
+    if STATE and (now - STATE["checked_at"]).total_seconds() < CHAMPION_CHECK_SECONDS:
+        return dict(STATE["bundle"])
+    store = open_store(get_settings().artifacts_uri)
+    pointer = registry.champion(store)
+    if pointer is None:
+        raise RuntimeError("No champion model in the artifact store. Run: wattcast train")
+    if STATE.get("version") != pointer["version"]:
+        STATE["bundle"] = registry.load(store, pointer["version"])
+        STATE["version"] = pointer["version"]
+    STATE["checked_at"] = now
+    return dict(STATE["bundle"])
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Load the model once at startup."""
-    model_file = get_settings().model_file
-    if not model_file.exists():
-        raise RuntimeError(f"{model_file} not found. Run: wattcast train")
-    STATE.update(joblib.load(model_file))
+    """Load the champion model at startup: no model, no service."""
+    champion_bundle()
     yield
     STATE.clear()
 
@@ -105,7 +124,7 @@ def health() -> Any:
     limit = get_settings().max_data_age_hours
     body = Health(
         status="ok" if age <= limit else "stale",
-        model_loaded=bool(STATE),
+        model_loaded=bool(STATE.get("bundle")),
         last_observation=last.to_pydatetime(),
         data_age_hours=age,
         max_data_age_hours=limit,
@@ -113,14 +132,6 @@ def health() -> Any:
     )
     healthy = body.status == "ok" and body.model_loaded
     return JSONResponse(body.model_dump(mode="json"), status_code=200 if healthy else 503)
-
-
-def interval_fields(bounds: pd.DataFrame | None, ts: pd.Timestamp) -> dict[str, float]:
-    """lower_80_mw ... upper_95_mw of one hour, or nothing when the model has no calibration."""
-    if bounds is None:
-        return {}
-    row = bounds.loc[ts].to_numpy(dtype=float)
-    return {f"{name}_mw": round(float(v), 1) for name, v in zip(bounds.columns, row, strict=True)}
 
 
 @app.get("/forecast", response_model=Forecast)
@@ -131,38 +142,47 @@ def forecast(
 ) -> Forecast:
     """Day-ahead forecast of every hour of a local day, issued the day before at 12:00.
 
-    Past days are recomputed with the data known at their issue time, next to the actuals.
+    Served as archived when it was issued; otherwise recomputed with the data known at its
+    issue time. Actuals are added once known.
     """
-    if not STATE:
-        raise HTTPException(503, "Model not loaded")
+    bundle = champion_bundle()
     latest = latest_target_day(pd.Timestamp.now(tz="UTC"))
     target = day or latest
     if target > latest:
         raise HTTPException(404, f"The forecast for {target} is issued on the day before at 12:00")
+    settings = get_settings()
     y = load_series()["y"]
-    result = forecast_day(y, STATE, target, WeatherStore.load(get_settings().weather_dir))
-    actual = y.reindex(result.values.index)
+    record = archive.read(open_store(settings.artifacts_uri), target)
+    source = "archive"
+    if record is None:
+        result = forecast_day(y, bundle, target, WeatherStore.load(settings.weather_dir))
+        record = archive.to_record(result, bundle["version"], pd.Timestamp.now(tz="UTC"))
+        source = "recomputed"
+    points = []
+    for point in record["points"]:
+        ts = pd.Timestamp(point["timestamp"])
+        actual = y.get(ts)
+        fields = {k: v for k, v in point.items() if k in ForecastPoint.model_fields}
+        fields["actual_mw"] = None if actual is None or pd.isna(actual) else float(actual)
+        points.append(ForecastPoint(**fields))
     return Forecast(
-        target_day=result.target_day,
-        issued_at=result.issued_at.to_pydatetime(),
-        data_cutoff=result.data_cutoff.to_pydatetime(),
-        complete_inputs=result.complete_inputs,
-        model_trained_at=STATE.get("metadata", {}).get("trained_at"),
-        points=[
-            ForecastPoint(
-                timestamp=ts.to_pydatetime(),
-                forecast_mw=round(float(value), 1),
-                actual_mw=None if pd.isna(real) else float(real),
-                **interval_fields(result.bounds, ts),
-            )
-            for ts, value, real in zip(
-                pd.DatetimeIndex(result.values.index),
-                result.values.to_numpy(),
-                actual.to_numpy(),
-                strict=True,
-            )
-        ],
+        target_day=date.fromisoformat(record["target_day"]),
+        issued_at=pd.Timestamp(record["nominal_issue_time"]).to_pydatetime(),
+        data_cutoff=pd.Timestamp(record["data_cutoff"]).to_pydatetime(),
+        complete_inputs=record["complete_inputs"],
+        model_version=record["model_version"],
+        source=source,
+        points=points,
     )
+
+
+@app.get("/monitoring")
+def monitoring() -> Any:
+    """Online scores of the forecasts actually issued (written by `wattcast monitor`)."""
+    store = open_store(get_settings().artifacts_uri)
+    if not store.exists(MONITORING):
+        raise HTTPException(404, "No monitoring results yet")
+    return read_json(store, MONITORING)
 
 
 @app.get("/history", response_model=list[Point])

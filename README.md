@@ -74,7 +74,9 @@ percentages of the two setups are not comparable.
 - Winter remains the hardest season (MAE 195 MW against 114 MW in summer).
 - Archived weather forecasts exist only from February 2024, so models learn the weather
   effect from observed weather and are tested on forecasts.
-- No automatic retraining in production yet.
+- Online monitoring starts with the first issued forecast: no live track record yet.
+- Promotion guardrails compare holdout scores, which catch broken training runs but not small
+  regressions.
 - The RTE forecast is not published per region in the open data, so there is no official
   benchmark for Grand Est.
 
@@ -87,7 +89,9 @@ uv sync --all-extras
 uv run wattcast ingest history    # one-off backfill, 2013 to end of month M-1 (~2 min)
 uv run wattcast ingest realtime   # latest months, safe to rerun at any time
 uv run wattcast ingest weather    # Open-Meteo weather, 2013 to now (~3 min the first time)
-uv run wattcast train             # score on the held-out period, save models/model.joblib
+uv run wattcast train             # score, register the model, promote it if it passes
+uv run wattcast issue             # after 12:00 Paris: issue and archive tomorrow's forecast
+uv run wattcast monitor           # score the issued forecasts against the actuals
 uv run wattcast evaluate --weather forecast   # rolling-origin backtest, weekly retraining
 uv run uvicorn wattcast.api:app   # API on http://localhost:8000/docs
 ```
@@ -102,7 +106,35 @@ http://localhost:4200 (Prefect).
 |---|---|
 | `GET /forecast?day=YYYY-MM-DD` | Day-ahead forecast of a local day (default: the latest issued), with 80 % and 95 % intervals, and actuals once known |
 | `GET /history?hours=168` | Most recent observed hours |
+| `GET /monitoring` | Online MAE and interval coverage of the forecasts actually issued |
 | `GET /health` | 200 when the model is loaded and data is fresh (≤ 6 h), 503 otherwise |
+
+`/forecast` serves the forecast as it was issued that day (`"source": "archive"`); for days
+issued before the archive existed it is recomputed with the data known at issue time
+(`"source": "recomputed"`).
+
+## Model operations
+
+Models, issued forecasts and monitoring results live in an artifact store: a local folder
+(`artifacts/`) or a Cloud Storage bucket (`WATTCAST_ARTIFACTS_URI=gs://bucket/prefix`), with
+the same code.
+
+- **Registry.** Every `wattcast train` registers an immutable version
+  (`models/<version>/`). It becomes the champion (`champion.json`) only if its holdout MAE
+  is finite, at least 20 % below the best baseline, at most 10 % above the current
+  champion's, and if it has calibrated intervals. Otherwise the champion stays in place.
+- **Rollback.** `wattcast models rollback` serves the previous champion again;
+  `wattcast models promote <version>` serves any registered version. Each change is kept in
+  the champion history with its reason. The API picks it up within 5 minutes.
+- **Quality checks.** Before publication a forecast must cover every hour of the local day,
+  stay within 1,000–12,000 MW, vary during the day, and have nested intervals. A rejected
+  forecast is kept under `forecasts/rejected/` and the command fails.
+- **Forecast archive.** `wattcast issue` writes `forecasts/<day>.json` once and never
+  overwrites it: values, intervals, the weather forecast used, the model version, the data
+  cutoff and the real issue time.
+- **Online monitoring.** `wattcast monitor` scores the archived forecasts against the
+  actuals. The status turns `degraded` when the MAE of the last 28 days exceeds the
+  champion's holdout MAE by 30 % (after at least 14 scored days).
 
 ## Data pipeline
 

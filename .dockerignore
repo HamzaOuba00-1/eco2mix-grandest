@@ -3,6 +3,7 @@
 .github/
 data/
 models/
+artifacts/
 tests/
 __pycache__/
 *.pyc

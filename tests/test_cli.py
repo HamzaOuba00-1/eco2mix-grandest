@@ -20,11 +20,11 @@ def test_unknown_command_is_rejected() -> None:
 def test_train_command_prints_a_json_report(
     settings: Settings, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    fill_database(settings, hourly_frame("2025-05-01", 24 * 150))
+    fill_database(settings, hourly_frame("2025-05-01", 24 * 180))
     assert main(["train"]) == 0
     report = json.loads(capsys.readouterr().out)
     assert set(report["summary"]["overall"]) == ALL_FORECASTS
-    assert settings.model_file.exists()
+    assert report["promoted"] is True
 
 
 def test_evaluate_writes_a_dated_report(
@@ -64,3 +64,34 @@ def test_rescore_rewrites_a_report_from_its_predictions(
     assert "rescored_at_utc" in after["conditions"]
     assert after["summary"]["overall"] == before["summary"]["overall"]
     assert "Intervals added on" in markdown.read_text(encoding="utf-8")
+
+
+def test_model_commands_list_promote_and_roll_back(
+    settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fill_database(settings, hourly_frame("2025-05-01", 24 * 180))
+    main(["train"])
+    first = json.loads(capsys.readouterr().out)["version"]
+    main(["train", "--no-promote"])
+    second = json.loads(capsys.readouterr().out)
+    assert second["promoted"] is False
+
+    main(["models", "list"])
+    listed = json.loads(capsys.readouterr().out)
+    assert listed["champion"]["version"] == first
+    assert listed["versions"] == [first, second["version"]]
+
+    main(["models", "promote", second["version"], "--reason", "test"])
+    assert json.loads(capsys.readouterr().out)["version"] == second["version"]
+    main(["models", "rollback"])
+    assert json.loads(capsys.readouterr().out)["version"] == first
+    with pytest.raises(SystemExit, match="needs a version"):
+        main(["models", "promote"])
+    with pytest.raises(SystemExit, match="Unknown"):
+        main(["models", "promote", "20990101T000000Z"])
+
+
+def test_issue_without_a_model_exits_with_a_message(settings: Settings) -> None:
+    fill_database(settings, hourly_frame("2025-05-01", 24 * 30))
+    with pytest.raises(SystemExit, match="No champion"):
+        main(["issue"])

@@ -42,8 +42,11 @@ class Settings:
     data_dir: Path = field(
         default_factory=lambda: _env_path("WATTCAST_DATA_DIR", PROJECT_ROOT / "data")
     )
-    models_dir: Path = field(
-        default_factory=lambda: _env_path("WATTCAST_MODELS_DIR", PROJECT_ROOT / "models")
+    # Models, issued forecasts and monitoring: a local folder or gs://bucket/prefix.
+    artifacts_uri: str = field(
+        default_factory=lambda: os.environ.get(
+            "WATTCAST_ARTIFACTS_URI", str(PROJECT_ROOT / "artifacts")
+        )
     )
     # Data older than this (hours since the last complete hour) is considered stale.
     max_data_age_hours: float = field(
@@ -65,10 +68,6 @@ class Settings:
     @property
     def weather_dir(self) -> Path:
         return self.data_dir / "weather"
-
-    @property
-    def model_file(self) -> Path:
-        return self.models_dir / "model.joblib"
 
 
 def get_settings() -> Settings:

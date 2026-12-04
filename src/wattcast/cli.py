@@ -14,7 +14,19 @@ from typing import Any
 
 import pandas as pd
 
-from wattcast import backtest, ingest, intervals, report, storage, training, weather
+from wattcast import (
+    archive,
+    backtest,
+    ingest,
+    intervals,
+    monitoring,
+    registry,
+    report,
+    storage,
+    training,
+    weather,
+)
+from wattcast.artifacts import open_store
 from wattcast.config import PROJECT_ROOT, get_settings
 from wattcast.evaluation import summarize
 
@@ -42,8 +54,39 @@ def _ingest(args: argparse.Namespace) -> None:
 
 
 def _train(args: argparse.Namespace) -> None:
-    result = training.train(get_settings())
+    result = training.train(get_settings(), promote=not args.no_promote)
     _print(asdict(result))
+
+
+def _models(args: argparse.Namespace) -> None:
+    store = open_store(get_settings().artifacts_uri)
+    pointer = registry.champion(store)
+    if args.action == "list":
+        _print({"champion": pointer, "versions": registry.versions(store)})
+        return
+    try:
+        if args.action == "promote":
+            if not args.version:
+                raise SystemExit("promote needs a version: wattcast models promote <version>")
+            result = registry.promote(store, args.version, args.reason or "manual promotion")
+        else:
+            result = registry.rollback(store, args.reason or "manual rollback")
+    except registry.RegistryError as error:
+        raise SystemExit(str(error)) from error
+    _print(result)
+
+
+def _issue(args: argparse.Namespace) -> None:
+    try:
+        result = archive.issue(get_settings())
+    except archive.IssueError as error:
+        raise SystemExit(str(error)) from error
+    _print(asdict(result))
+
+
+def _monitor(args: argparse.Namespace) -> None:
+    result = monitoring.run(get_settings())
+    _print({k: v for k, v in result.items() if k != "days"})
 
 
 def _evaluate(args: argparse.Namespace) -> None:
@@ -117,8 +160,27 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ingest_cmd.set_defaults(handler=_ingest)
 
-    train_cmd = commands.add_parser("train", help="score on the held-out period, save the model")
+    train_cmd = commands.add_parser(
+        "train", help="score on the held-out period, register the model, promote it if it passes"
+    )
+    train_cmd.add_argument(
+        "--no-promote", action="store_true", help="register only, keep the current champion"
+    )
     train_cmd.set_defaults(handler=_train)
+
+    models_cmd = commands.add_parser("models", help="list, promote or roll back model versions")
+    models_cmd.add_argument("action", choices=["list", "promote", "rollback"])
+    models_cmd.add_argument("version", nargs="?", help="promote: the version to serve")
+    models_cmd.add_argument("--reason", help="recorded in the champion history")
+    models_cmd.set_defaults(handler=_models)
+
+    issue_cmd = commands.add_parser(
+        "issue", help="issue and archive the latest day-ahead forecast (after 12:00 Paris)"
+    )
+    issue_cmd.set_defaults(handler=_issue)
+
+    monitor_cmd = commands.add_parser("monitor", help="score the issued forecasts online")
+    monitor_cmd.set_defaults(handler=_monitor)
 
     evaluate_cmd = commands.add_parser(
         "evaluate", help="rolling-origin day-ahead backtest, written to reports/"

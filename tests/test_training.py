@@ -3,11 +3,10 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-import joblib
 import pandas as pd
 import pytest
 
-from tests.conftest import fill_database, hourly_frame
+from tests.conftest import champion_bundle, fill_database, hourly_frame
 from wattcast import backtest, modeling, training
 from wattcast.config import Settings
 from wattcast.evaluation import baselines, bootstrap_mae, climatology_profile, metrics, summarize
@@ -76,21 +75,21 @@ def test_summary_and_bootstrap_are_consistent() -> None:
 
 
 def test_train_saves_a_documented_day_ahead_bundle(settings: Settings) -> None:
-    fill_database(settings, hourly_frame("2025-05-01", 24 * 150))
+    fill_database(settings, hourly_frame("2025-05-01", 24 * 180))
     report = training.train(settings)
     overall = report.summary["overall"]
     assert overall["model"]["mae_mw"] < overall["mean_d2_d7"]["mae_mw"]
-    bundle = joblib.load(settings.model_file)
+    bundle = champion_bundle(settings)
     assert bundle["kind"] == "day-ahead"
     assert bundle["features"] == report.features
     assert {"trained_at", "data_end", "holdout", "sklearn_version"} <= set(bundle["metadata"])
 
 
 def test_forecast_covers_a_whole_local_day(settings: Settings) -> None:
-    frame = hourly_frame("2025-05-01", 24 * 150)
+    frame = hourly_frame("2025-05-01", 24 * 180)
     fill_database(settings, frame)
     training.train(settings)
-    bundle = joblib.load(settings.model_file)
+    bundle = champion_bundle(settings)
     day = frame.index[-1].tz_convert("Europe/Paris").date()
     result = forecast_day(frame["y"], bundle, day)
     assert len(result.values) == 24

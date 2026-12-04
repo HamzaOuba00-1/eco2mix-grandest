@@ -4,13 +4,12 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-import joblib
 import numpy as np
 import pandas as pd
 import pytest
 import requests
 
-from tests.conftest import fill_database, hourly_frame
+from tests.conftest import champion_bundle, fill_database, hourly_frame
 from wattcast import backtest, modeling, training, weather
 from wattcast.config import Settings
 from wattcast.features import issue_times, local_day_hours
@@ -186,13 +185,13 @@ def test_backtest_rejects_a_mode_without_weather() -> None:
 
 
 def test_a_model_trained_with_weather_needs_the_weather_forecast(settings: Settings) -> None:
-    frame = hourly_frame("2025-05-01", 24 * 150)
+    frame = hourly_frame("2025-05-01", 24 * 180)
     fill_database(settings, frame)
-    fake_store("2025-04-01", 24 * 190).save(settings.weather_dir)
+    fake_store("2025-04-01", 24 * 220).save(settings.weather_dir)
     report = training.train(settings)
     assert report.weather == weather.FORECAST_MODEL
     assert "heating_degrees" in report.features
-    bundle = joblib.load(settings.model_file)
+    bundle = champion_bundle(settings)
 
     day = frame.index[-1].tz_convert("Europe/Paris").date()
     with_weather = forecast_day(frame["y"], bundle, day, WeatherStore.load(settings.weather_dir))

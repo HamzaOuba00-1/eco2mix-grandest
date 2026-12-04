@@ -22,7 +22,7 @@ RUN uv sync --frozen --no-dev --all-extras
 # Non-root user. Mounted folders must exist and belong to it: Docker creates missing
 # mount points as root, which would make the volumes unwritable.
 RUN useradd --create-home appuser \
-    && mkdir -p /app/data /app/models /app/.prefect \
+    && mkdir -p /app/data /app/artifacts /app/.prefect \
     && chown -R appuser:appuser /app
 USER appuser
 

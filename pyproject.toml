@@ -22,6 +22,7 @@ dependencies = [
 [project.optional-dependencies]
 dashboard = ["streamlit>=1.51,<2", "plotly>=6.4,<7"]
 orchestration = ["prefect>=3.8.3,<4"]
+gcp = ["google-cloud-storage>=3,<4"]
 
 [project.scripts]
 wattcast = "wattcast.cli:main"
@@ -60,7 +61,7 @@ files = ["src", "tests"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["sklearn.*", "joblib.*", "plotly.*"]
+module = ["sklearn.*", "joblib.*", "plotly.*", "google.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

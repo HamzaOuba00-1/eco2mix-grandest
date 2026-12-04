@@ -1,4 +1,7 @@
-"""Train the day-ahead model: score it on a held-out period, then refit on all data and save it."""
+"""Train the day-ahead model: score it on a held-out period, refit on all data, register it.
+
+The new version is promoted to champion only if it passes the registry guardrails.
+"""
 
 from __future__ import annotations
 
@@ -8,12 +11,12 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
-import joblib
 import pandas as pd
 import sklearn
 
 import wattcast
-from wattcast import backtest, intervals, storage
+from wattcast import backtest, intervals, registry, storage
+from wattcast.artifacts import open_store
 from wattcast.config import Settings
 from wattcast.evaluation import summarize
 from wattcast.features import ISSUE_HOUR_LOCAL, PUBLICATION_DELAY_HOURS, build_features
@@ -28,6 +31,9 @@ HOLDOUT_START = date(2025, 8, 1)
 
 @dataclass(frozen=True)
 class TrainingReport:
+    version: str
+    promoted: bool
+    decision: dict[str, Any]
     weather: str | None
     features: list[str]
     holdout_start: str
@@ -53,7 +59,7 @@ def fit_final(y: pd.Series, weather: WeatherStore | None = None) -> tuple[Any, l
     return new_model().fit(features, observed), list(features.columns)
 
 
-def train(settings: Settings) -> TrainingReport:
+def train(settings: Settings, promote: bool = True) -> TrainingReport:
     """Train with weather when `wattcast ingest weather` has been run, without it otherwise."""
     with storage.connect(settings.database_file, read_only=True) as con:
         y = storage.load_series(con)["y"]
@@ -85,17 +91,26 @@ def train(settings: Settings) -> TrainingReport:
             "data_start": y.dropna().index.min().isoformat(),
             "data_end": y.dropna().index.max().isoformat(),
             "holdout": {"start": HOLDOUT_START.isoformat(), "overall": summary["overall"]},
+            "calibrated": calibration is not None,
             "hyperparameters": HYPERPARAMETERS,
             "wattcast_version": wattcast.__version__,
             "sklearn_version": sklearn.__version__,
             "python_version": platform.python_version(),
         },
     }
-    settings.model_file.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump(bundle, settings.model_file)
-    log.info("Model saved to %s", settings.model_file)
+    store = open_store(settings.artifacts_uri)
+    version = registry.register(store, bundle)
+    decision = registry.decide(store, version)
+    promoted = promote and decision.promote
+    if promoted:
+        registry.promote(store, version, "passed the guardrails after training")
+    else:
+        log.warning("Version %s not promoted: %s", version, decision.checks)
 
     return TrainingReport(
+        version=version,
+        promoted=promoted,
+        decision=decision.as_dict(),
         weather=weather_source,
         features=names,
         holdout_start=HOLDOUT_START.isoformat(),
