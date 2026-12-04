@@ -41,3 +41,9 @@ def test_evaluate_writes_a_dated_report(
     assert payload["conditions"]["command"].startswith("wattcast evaluate --start 2025-03-01")
     assert next(output.glob("backtest-*.parquet")).exists()
     assert "Report written to" in capsys.readouterr().out
+
+
+def test_evaluate_with_weather_requires_weather_data(settings: Settings) -> None:
+    fill_database(settings, hourly_frame("2025-01-01", 24 * 40))
+    with pytest.raises(SystemExit, match="wattcast ingest weather"):
+        main(["evaluate", "--start", "2025-02-01", "--weather", "forecast"])

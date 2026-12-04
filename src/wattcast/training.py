@@ -18,6 +18,7 @@ from wattcast.config import Settings
 from wattcast.evaluation import summarize
 from wattcast.features import ISSUE_HOUR_LOCAL, PUBLICATION_DELAY_HOURS, build_features
 from wattcast.modeling import HYPERPARAMETERS, new_model
+from wattcast.weather import FORECAST_MODEL, WeatherStore, training_values, weather_features
 
 log = logging.getLogger(__name__)
 
@@ -27,6 +28,7 @@ HOLDOUT_START = date(2025, 8, 1)
 
 @dataclass(frozen=True)
 class TrainingReport:
+    weather: str | None
     features: list[str]
     holdout_start: str
     holdout_end: str
@@ -34,25 +36,44 @@ class TrainingReport:
     summary: dict[str, Any]
 
 
-def fit_final(y: pd.Series) -> tuple[Any, list[str]]:
-    """Fit on every observed hour: the served model must not ignore the latest data."""
+def fit_final(y: pd.Series, weather: WeatherStore | None = None) -> tuple[Any, list[str]]:
+    """Fit on every observed hour: the served model must not ignore the latest data.
+
+    With weather, the hours whose observed weather is not published yet get the forecast that
+    was known at their issue time, as in the backtest.
+    """
     observed = y.dropna()
-    features = build_features(y, pd.DatetimeIndex(observed.index))
+    targets = pd.DatetimeIndex(observed.index)
+    features = build_features(y, targets)
+    if weather is not None:
+        observed_weather, forecast_weather = weather.aligned(targets)
+        now = pd.Timestamp.now(tz="UTC")
+        known = training_values(observed_weather, forecast_weather, now)
+        features = features.join(weather_features(known))
     return new_model().fit(features, observed), list(features.columns)
 
 
 def train(settings: Settings) -> TrainingReport:
+    """Train with weather when `wattcast ingest weather` has been run, without it otherwise."""
     with storage.connect(settings.database_file, read_only=True) as con:
         y = storage.load_series(con)["y"]
+    weather = WeatherStore.load(settings.weather_dir)
+    if weather is None:
+        log.warning("No weather data in %s: training without weather", settings.weather_dir)
 
     # One origin, never retrained: a plain train/test split on the held-out period.
-    holdout = backtest.run(y, HOLDOUT_START, every_days=100_000)
+    holdout = backtest.run(
+        y, HOLDOUT_START, every_days=100_000, weather=weather,
+        mode="none" if weather is None else "forecast",
+    )  # fmt: skip
     summary = summarize(holdout)
-    model, names = fit_final(y)
+    model, names = fit_final(y, weather)
+    weather_source = None if weather is None else FORECAST_MODEL
 
     bundle = {
         "model": model,
         "features": names,
+        "weather": weather_source,
         "kind": "day-ahead",
         "issue_hour_local": ISSUE_HOUR_LOCAL,
         "publication_delay_hours": PUBLICATION_DELAY_HOURS,
@@ -72,6 +93,7 @@ def train(settings: Settings) -> TrainingReport:
     log.info("Model saved to %s", settings.model_file)
 
     return TrainingReport(
+        weather=weather_source,
         features=names,
         holdout_start=HOLDOUT_START.isoformat(),
         holdout_end=holdout.index.max().isoformat(),

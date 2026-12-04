@@ -63,6 +63,10 @@ class Settings:
         return self.data_dir / "wattcast.duckdb"
 
     @property
+    def weather_dir(self) -> Path:
+        return self.data_dir / "weather"
+
+    @property
     def model_file(self) -> Path:
         return self.models_dir / "model.joblib"
 

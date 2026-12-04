@@ -20,6 +20,7 @@ import wattcast
 from wattcast import storage
 from wattcast.config import get_settings
 from wattcast.forecasting import forecast_day, latest_target_day
+from wattcast.weather import WeatherStore
 
 STATE: dict[str, Any] = {}
 
@@ -127,7 +128,7 @@ def forecast(
     if target > latest:
         raise HTTPException(404, f"The forecast for {target} is issued on the day before at 12:00")
     y = load_series()["y"]
-    result = forecast_day(y, STATE, target)
+    result = forecast_day(y, STATE, target, WeatherStore.load(get_settings().weather_dir))
     actual = y.reindex(result.values.index)
     return Forecast(
         target_day=result.target_day,

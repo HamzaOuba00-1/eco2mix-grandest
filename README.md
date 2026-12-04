@@ -54,8 +54,9 @@ Requires [uv](https://docs.astral.sh/uv/) and Python 3.12.
 uv sync --all-extras
 uv run wattcast ingest history    # one-off backfill, 2013 to end of month M-1 (~2 min)
 uv run wattcast ingest realtime   # latest months, safe to rerun at any time
+uv run wattcast ingest weather    # Open-Meteo weather, 2013 to now (~3 min the first time)
 uv run wattcast train             # score on the held-out period, save models/model.joblib
-uv run wattcast evaluate          # rolling-origin backtest, weekly retraining (~30 min)
+uv run wattcast evaluate --weather forecast   # rolling-origin backtest, weekly retraining
 uv run uvicorn wattcast.api:app   # API on http://localhost:8000/docs
 ```
 
@@ -97,3 +98,8 @@ uv run pre-commit install
 
 Consumption data: RTE eCO2mix via [ODRÉ](https://odre.opendatasoft.com), Licence Ouverte v2.0
 (Etalab). WattCast is not affiliated with RTE. No personal data is collected.
+
+[Weather data by Open-Meteo.com](https://open-meteo.com/), CC BY 4.0: ECMWF IFS 0.25° forecasts
+(ECMWF open data) and ERA5 reanalysis (Copernicus Climate Change Service; Hersbach et al., 2023,
+ERA5 hourly data on single levels from 1940 to present, DOI 10.24381/cds.adbb2d47). Values are
+population-weighted averages over Strasbourg, Reims, Metz, Mulhouse and Nancy.

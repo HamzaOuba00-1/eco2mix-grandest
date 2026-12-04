@@ -12,7 +12,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from wattcast import backtest, ingest, report, storage, training
+from wattcast import backtest, ingest, report, storage, training, weather
 from wattcast.config import PROJECT_ROOT, get_settings
 from wattcast.evaluation import summarize
 
@@ -23,6 +23,15 @@ def _print(payload: Any) -> None:
 
 def _ingest(args: argparse.Namespace) -> None:
     settings = get_settings()
+    if args.source == "weather":
+        store = weather.update_store(settings.weather_dir)
+        _print(
+            {
+                name: {"hours": len(frame), "first": frame.index.min(), "last": frame.index.max()}
+                for name, frame in (("observed", store.observed), ("forecasts", store.forecasts))
+            }
+        )
+        return
     if args.source == "history":
         result = ingest.ingest_history(settings, refresh=args.refresh)
     else:
@@ -36,14 +45,21 @@ def _train(args: argparse.Namespace) -> None:
 
 
 def _evaluate(args: argparse.Namespace) -> None:
-    with storage.connect(get_settings().database_file, read_only=True) as con:
+    settings = get_settings()
+    with storage.connect(settings.database_file, read_only=True) as con:
         y = storage.load_series(con)["y"]
-    predictions = backtest.run(y, args.start, args.end, args.every)
+    store = None
+    if args.weather != "none":
+        store = weather.WeatherStore.load(settings.weather_dir)
+        if store is None:
+            raise SystemExit("No weather data: run `wattcast ingest weather` first")
+    predictions = backtest.run(y, args.start, args.end, args.every, store, args.weather)
     summary = summarize(predictions)
     command = f"wattcast evaluate --start {args.start} --every {args.every}"
     if args.end:
         command += f" --end {args.end}"
-    meta = report.conditions(predictions, args.every, command)
+    command += f" --weather {args.weather}"
+    meta = report.conditions(predictions, args.every, command, args.weather)
     path = report.write(summary, meta, predictions, args.output)
     print(path.read_text(encoding="utf-8"))
     print(f"Report written to {path}")
@@ -65,8 +81,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("-v", "--verbose", action="store_true", help="debug logging")
     commands = parser.add_subparsers(dest="command", required=True)
 
-    ingest_cmd = commands.add_parser("ingest", help="load RTE eCO2mix data into the database")
-    ingest_cmd.add_argument("source", choices=["history", "realtime"])
+    ingest_cmd = commands.add_parser(
+        "ingest", help="load RTE eCO2mix data into the database, or Open-Meteo weather"
+    )
+    ingest_cmd.add_argument("source", choices=["history", "realtime", "weather"])
     ingest_cmd.add_argument(
         "--refresh", action="store_true", help="history: download again even if cached"
     )
@@ -86,6 +104,10 @@ def build_parser() -> argparse.ArgumentParser:
     evaluate_cmd.add_argument(
         "--every", type=int, default=7, help="retrain every N days (default 7, as in production)"
     )
+    evaluate_cmd.add_argument(
+        "--weather", choices=["none", "forecast", "observed"], default="none",
+        help="weather inputs: none, forecasts known at issue time, or observed (upper bound)",
+    )  # fmt: skip
     evaluate_cmd.add_argument(
         "--output", type=Path, default=PROJECT_ROOT / "reports", help="report folder"
     )

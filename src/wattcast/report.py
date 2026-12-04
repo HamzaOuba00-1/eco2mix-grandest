@@ -38,7 +38,16 @@ def git_revision() -> str:
     return f"{commit}-dirty" if dirty else commit
 
 
-def conditions(predictions: pd.DataFrame, every_days: int, command: str) -> dict[str, Any]:
+WEATHER = {
+    "none": "none",
+    "forecast": "Open-Meteo ECMWF IFS forecasts known at issue time (observed ERA5 to train)",
+    "observed": "observed ERA5 weather (upper bound, not achievable in operation)",
+}
+
+
+def conditions(
+    predictions: pd.DataFrame, every_days: int, command: str, weather: str = "none"
+) -> dict[str, Any]:
     return {
         "run_at_utc": pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds"),
         "command": command,
@@ -50,6 +59,7 @@ def conditions(predictions: pd.DataFrame, every_days: int, command: str) -> dict
         "retrain_every_days": every_days,
         "origins": int(predictions["origin"].nunique()),
         "issue_rule": "D-1 12:00 Europe/Paris, data known up to the hour starting 10:00",
+        "weather": WEATHER[weather],
         "hyperparameters": HYPERPARAMETERS,
     }
 
@@ -64,7 +74,8 @@ def to_markdown(summary: dict[str, Any], meta: dict[str, Any]) -> str:
         "",
         f"Test period: {meta['test_first_hour_utc']} to {meta['test_last_hour_utc']} "
         f"({meta['test_hours']:,} hours). Retrained every {meta['retrain_every_days']} days "
-        f"({meta['origins']} training runs). Issue rule: {meta['issue_rule']}.",
+        f"({meta['origins']} training runs). Issue rule: {meta['issue_rule']}. "
+        f"Weather: {meta.get('weather', 'none')}.",
         "",
         "| Forecast | MAE (MW) | RMSE (MW) | MAPE |",
         "|---|---|---|---|",
