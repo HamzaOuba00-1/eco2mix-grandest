@@ -39,7 +39,7 @@ try {
       assert.equal(new URL(page.url()).pathname, "/"+file);
       assert.equal(await page.locator('nav [aria-current="page"]').innerText(), label);
       await page.reload();
-      if (label === "About") assert.equal(await page.locator("h1").innerText(), "About wattCast");
+      if (label === "About") assert.equal(await page.locator("h1").innerText(), "About WattCast");
       await page.waitForFunction(sel => !document.querySelector(sel)?.textContent.includes("Loading"), selector);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await page.evaluate(axe);
