@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WattCast · Forecast methodology</title>
+  <meta name="description" content="How wattCast builds its day-ahead forecast and estimates uncertainty for each hour.">
+  <link rel="icon" href="wattcast.png" type="image/png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#overview">Skip to main content</a>
+  <header class="top">
+    <a class="brand" href="./">
+      <img src="wattcast.png" alt="" width="36" height="36">
+      <span>wattCast</span>
+    </a>
+    <nav aria-label="Main navigation">
+      <a href="./">Forecast</a>
+      <a href="track-record.html">Track record</a>
+      <a href="method.html" aria-current="page">Method</a>
+      <a href="about.html">About</a>
+      <a href="docs">API</a>
+      <a href="https://github.com/HamzaOuba00-1/eco2mix-grandest">GitHub</a>
+    </nav>
+  </header>
+
+  <main id="overview" tabindex="-1">
+    <header class="intro"><p class="region">Grand Est <span> / </span> France</p>
+      <h1>Forecast methodology</h1>
+      <p class="lead">How wattCast builds its day-ahead forecast and estimates uncertainty for each hour.</p>
+    </header>
+    <section class="card" id="method">
+      <h2>From observations to forecast</h2>
+      <ul class="method">
+        <li><strong>Issue rule.</strong> At 12:00 on day D-1, WattCast forecasts the 24 hours
+          of day D using only data published by then: consumption up to the hour starting at
+          10:00, and the weather forecast available at that time.</li>
+        <li><strong>Model.</strong> Gradient boosting (scikit-learn) on lagged consumption,
+          calendar and holidays, and weather forecasts for the five largest cities of the
+          region. Retrained weekly; a new version is served only if it passes quality
+          guardrails, and the previous one can be restored at any time.</li>
+        <li><strong>Intervals.</strong> Adaptive split conformal prediction on the errors of
+          the last 84 days of forecasts, by horizon.</li>
+        <li><strong>Accountability.</strong> Every forecast is archived as issued and never
+          rewritten; the <a href="track-record.html">live scores</a> are computed on that archive.</li>
+      </ul>
+      <p class="sub" id="model-line">Loading model details…</p>
+    </section>
+  </main>
+
+  <footer>
+    <p>Consumption data: RTE éCO2mix, via <a href="https://odre.opendatasoft.com">ODRÉ</a>,
+      <a href="https://www.etalab.gouv.fr/licence-ouverte-open-licence/">Licence Ouverte v2.0</a>.
+      <a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a>
+      (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>): ECMWF IFS
+      forecasts and ERA5 reanalysis (Copernicus Climate Change Service).</p>
+    <p>WattCast is an independent project, not affiliated with RTE. No cookies, no tracking,
+      no personal data collected. © Hamza Ouba.</p>
+  </footer>
+
+  <script type="module" src="method.js"></script>
+</body>
+</html>

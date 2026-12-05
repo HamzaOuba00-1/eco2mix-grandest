@@ -2,34 +2,39 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>WattCast · Grand Est electricity forecast</title>
   <meta name="description" content="Day-ahead hourly electricity consumption forecast for the Grand Est region (France), with prediction intervals, built on RTE eCO2mix open data.">
-  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="icon" href="wattcast.png" type="image/png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <a class="skip" href="#overview">Skip to main content</a>
   <header class="top">
     <a class="brand" href="./">
-      <img src="logo.svg" alt="" width="36" height="36">
-      <span>WattCast</span>
+      <img src="wattcast.png" alt="" width="36" height="36">
+      <span>wattCast</span>
     </a>
-    <nav>
-      <a href="#track-record">Track record</a>
-      <a href="#method">Method</a>
+    <nav aria-label="Main navigation">
+      <a href="./" aria-current="page">Forecast</a>
+      <a href="track-record.html">Track record</a>
+      <a href="method.html">Method</a>
+      <a href="about.html">About</a>
       <a href="docs">API</a>
       <a href="https://github.com/HamzaOuba00-1/eco2mix-grandest">GitHub</a>
     </nav>
   </header>
 
-  <main>
-    <section class="intro">
-      <h1>Electricity consumption in Grand Est, forecast a day ahead, hour by hour</h1>
+  <main id="overview" tabindex="-1">
+    <section class="intro"><p class="region">Grand Est <span> / </span> France</p>
+      <h1>Electricity demand forecast</h1>
       <p class="lead">A day-ahead forecast issued every day at 12:00 (Paris time), with 80 % and
         95 % prediction intervals, compared with the actual consumption once RTE publishes it.</p>
     </section>
 
-    <section class="tiles" aria-live="polite">
+    <section class="tiles" aria-label="Latest forecast" aria-live="polite">
       <div class="tile">
         <div class="tile-label">Forecast peak for <span id="peak-day">…</span></div>
         <div class="tile-value hero" id="peak-value">…</div>
@@ -66,57 +71,15 @@
         <li><span class="key key-band band95"></span>95 % interval</li>
         <li><span class="key key-line actual"></span>Actual</li>
       </ul>
+      <p id="status" class="status" role="status">Loading hourly forecasts…</p>
+      <button id="retry" type="button" hidden>Retry forecast</button>
       <div class="chart" id="chart" role="img" aria-label="Line chart of forecast and actual consumption"></div>
       <div class="tooltip" id="tooltip" hidden></div>
       <details class="table-view">
         <summary>Show the data as a table</summary>
-        <div class="table-scroll"><table id="table"></table></div>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Hourly consumption in megawatts"><table id="table" aria-label="Hourly forecast and actual consumption in MW"></table></div>
       </details>
-      <p class="status" id="status" hidden></p>
-    </section>
 
-    <section class="card" id="track-record">
-      <h2>Track record</h2>
-      <div class="grid2">
-        <div>
-          <h3>Live, on the forecasts actually issued</h3>
-          <dl class="facts" id="live"></dl>
-        </div>
-        <div>
-          <h3>Backtest, 2024-12-01 to 2026-12-04</h3>
-          <p class="sub">Rolling-origin backtest, retrained every 7 days, 17,599 hours, run on
-            2026-12-04 (<a href="https://github.com/HamzaOuba00-1/eco2mix-grandest/blob/main/reports/backtest-2026-12-04-weather-forecast.md">full report</a>).</p>
-          <table class="scores">
-            <thead><tr><th>Forecast</th><th>MAE</th><th>MAPE</th></tr></thead>
-            <tbody>
-              <tr><td>WattCast, with weather forecasts</td><td>147 MW</td><td>3.03 %</td></tr>
-              <tr><td>WattCast, without weather</td><td>177 MW</td><td>3.61 %</td></tr>
-              <tr><td>Mean of persistence D-2 and D-7</td><td>310 MW</td><td>6.48 %</td></tr>
-              <tr><td>Climatology</td><td>376 MW</td><td>8.04 %</td></tr>
-            </tbody>
-          </table>
-          <p class="sub">Intervals: 79.2 % of actuals inside the 80 % band, 94.6 % inside the
-            95 % band (from 2025-02-16).</p>
-        </div>
-      </div>
-    </section>
-
-    <section class="card" id="method">
-      <h2>Method</h2>
-      <ul class="method">
-        <li><strong>Issue rule.</strong> At 12:00 on day D-1, WattCast forecasts the 24 hours
-          of day D using only data published by then: consumption up to the hour starting at
-          10:00, and the weather forecast available at that time.</li>
-        <li><strong>Model.</strong> Gradient boosting (scikit-learn) on lagged consumption,
-          calendar and holidays, and weather forecasts for the five largest cities of the
-          region. Retrained weekly; a new version is served only if it passes quality
-          guardrails, and the previous one can be restored at any time.</li>
-        <li><strong>Intervals.</strong> Adaptive split conformal prediction on the errors of
-          the last 84 days of forecasts, by horizon.</li>
-        <li><strong>Accountability.</strong> Every forecast is archived as issued and never
-          rewritten; the live scores above are computed on that archive.</li>
-      </ul>
-      <p class="sub" id="model-line"></p>
     </section>
   </main>
 
@@ -130,6 +93,6 @@
       no personal data collected. © Hamza Ouba.</p>
   </footer>
 
-  <script src="app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>

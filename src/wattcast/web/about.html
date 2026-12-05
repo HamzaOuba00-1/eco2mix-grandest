@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>About wattCast</title>
+  <meta name="description" content="An independent project tracking day-ahead electricity demand in Grand Est, France.">
+  <link rel="icon" href="wattcast.png" type="image/png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#overview">Skip to main content</a>
+  <header class="top">
+    <a class="brand" href="./">
+      <img src="wattcast.png" alt="" width="36" height="36">
+      <span>wattCast</span>
+    </a>
+    <nav aria-label="Main navigation">
+      <a href="./">Forecast</a>
+      <a href="track-record.html">Track record</a>
+      <a href="method.html">Method</a>
+      <a href="about.html" aria-current="page">About</a>
+      <a href="docs">API</a>
+      <a href="https://github.com/HamzaOuba00-1/eco2mix-grandest">GitHub</a>
+    </nav>
+  </header>
+
+  <main id="overview" tabindex="-1">
+    <header class="intro">
+      <p class="region">Grand Est <span> / </span> France</p>
+      <h1>About wattCast</h1>
+      <p class="lead">How much electricity will Grand Est need tomorrow, and when will demand peak?
+        wattCast publishes an hourly forecast and compares it with what the region actually uses.</p>
+    </header>
+    <section class="card" aria-labelledby="project-heading">
+      <h2 id="project-heading">An independent energy project</h2>
+      <div class="grid2">
+        <div>
+          <h3>Where the numbers come from</h3>
+          <p>RTE’s éCO2mix dataset supplies the regional consumption measurements. Weather data
+            from Open-Meteo helps the model account for changes in electricity demand.</p>
+          <a href="method.html">Explore the forecast method</a>
+        </div>
+        <div>
+          <h3>What happens after a forecast</h3>
+          <p>Issued forecasts are archived. Once RTE publishes the observations, readers can
+            compare each hourly prediction with measured demand and see how often actual demand
+            fell inside the prediction intervals.</p>
+          <a href="track-record.html">See the track record</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Consumption data: RTE éCO2mix, via <a href="https://odre.opendatasoft.com">ODRÉ</a>,
+      <a href="https://www.etalab.gouv.fr/licence-ouverte-open-licence/">Licence Ouverte v2.0</a>.
+      <a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a>
+      (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>): ECMWF IFS
+      forecasts and ERA5 reanalysis (Copernicus Climate Change Service).</p>
+    <p>WattCast is an independent project, not affiliated with RTE. No cookies, no tracking,
+      no personal data collected. © Hamza Ouba.</p>
+  </footer>
+</body>
+</html>

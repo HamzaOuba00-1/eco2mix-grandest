@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WattCast · Forecast accuracy</title>
+  <meta name="description" content="Compare performance on forecasts issued in service with the historical backtest.">
+  <link rel="icon" href="wattcast.png" type="image/png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#overview">Skip to main content</a>
+  <header class="top">
+    <a class="brand" href="./">
+      <img src="wattcast.png" alt="" width="36" height="36">
+      <span>wattCast</span>
+    </a>
+    <nav aria-label="Main navigation">
+      <a href="./">Forecast</a>
+      <a href="track-record.html" aria-current="page">Track record</a>
+      <a href="method.html">Method</a>
+      <a href="about.html">About</a>
+      <a href="docs">API</a>
+      <a href="https://github.com/HamzaOuba00-1/eco2mix-grandest">GitHub</a>
+    </nav>
+  </header>
+
+  <main id="overview" tabindex="-1">
+    <header class="intro"><p class="region">Grand Est <span> / </span> France</p>
+      <h1>Forecast accuracy</h1>
+      <p class="lead">Compare performance on forecasts issued in service with the historical backtest.</p>
+    </header>
+    <section class="card" id="track-record">
+      <h2>Prediction accuracy</h2>
+      <div class="grid2">
+        <div>
+          <h3>Live, on the forecasts actually issued</h3>
+          <dl class="facts" id="live"><dt>Status</dt><dd>Loading…</dd></dl>
+        </div>
+        <div>
+          <h3>Backtest, 2024-12-01 to 2026-12-04</h3>
+          <p class="sub">Rolling-origin backtest, retrained every 7 days, 17,599 hours, run on
+            2026-12-04 (<a href="https://github.com/HamzaOuba00-1/eco2mix-grandest/blob/main/reports/backtest-2026-12-04-weather-forecast.md">full report</a>).</p>
+          <table class="scores">
+            <thead><tr><th>Forecast</th><th>MAE</th><th>MAPE</th></tr></thead>
+            <tbody>
+              <tr><td>WattCast, with weather forecasts</td><td>147 MW</td><td>3.03 %</td></tr>
+              <tr><td>WattCast, without weather</td><td>177 MW</td><td>3.61 %</td></tr>
+              <tr><td>Mean of persistence D-2 and D-7</td><td>310 MW</td><td>6.48 %</td></tr>
+              <tr><td>Climatology</td><td>376 MW</td><td>8.04 %</td></tr>
+            </tbody>
+          </table>
+          <p class="sub">Intervals: 79.2 % of actuals inside the 80 % band, 94.6 % inside the
+            95 % band (from 2025-02-16).</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Consumption data: RTE éCO2mix, via <a href="https://odre.opendatasoft.com">ODRÉ</a>,
+      <a href="https://www.etalab.gouv.fr/licence-ouverte-open-licence/">Licence Ouverte v2.0</a>.
+      <a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a>
+      (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>): ECMWF IFS
+      forecasts and ERA5 reanalysis (Copernicus Climate Change Service).</p>
+    <p>WattCast is an independent project, not affiliated with RTE. No cookies, no tracking,
+      no personal data collected. © Hamza Ouba.</p>
+  </footer>
+
+  <script type="module" src="track-record.js"></script>
+</body>
+</html>
